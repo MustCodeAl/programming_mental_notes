@@ -353,6 +353,20 @@ each layer hide the complexity of the layer below it by providing it a clean dat
 
 ---
 
+#### Building from scratch
+
+Choose a project to make that solves a specific problem 
+Learn as much as you can about the entire domain
+Use very high level Libaries that do very heavy lifting
+Get to a working solution that solves the most basic aspects of the problem
+Strip Apart the bare essential and minimal components needed to solve problem by inlining the library code
+Add on it further expand this new stripped down version of the library you are building, refer to similar libraries to help you design new parts
+
+Doing this repeatedly you will eventually become familiar with aspects of the domain and will able to build your own libraries and projects from scratch
+
+
+---
+
 ## Useful links and references
 
 #### general useful stuff
@@ -592,7 +606,14 @@ each layer hide the complexity of the layer below it by providing it a clean dat
   
 
 
-#### practice
+#### Practice
+* https://pwn.college/
+* https://cylabacademy.org/
+* https://churchofmalware.org/
+* https://cmdchallenge.com/
+* https://docker-curriculum.com/
+* https://www.linuxfromscratch.org/
+* https://wokwi.com/
 * https://www.speedtyper.dev/
 * https://scratch.mit.edu/
 * https://www.codingame.com/start/
@@ -601,10 +622,6 @@ each layer hide the complexity of the layer below it by providing it a clean dat
 * https://www.exercism.org/
 * https://www.codewars.com/
 * https://www.openvim.com/
-* https://cmdchallenge.com/
-* https://docker-curriculum.com/
-* https://www.linuxfromscratch.org/
-* https://wokwi.com/
 * https://crackmes.one/
 * https://malwareunicorn.org/#/workshops
 * https://honzaap.github.io/Systemizer/create
@@ -614,8 +631,7 @@ each layer hide the complexity of the layer below it by providing it a clean dat
 * https://overthewire.org/wargames/
 * https://www.vimarcade.com/
 * https://www.shortcutfoo.com/app/dojos/vim
-* https://pwn.college/
-* https://churchofmalware.org/
+
 
   
 
