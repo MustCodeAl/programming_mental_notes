@@ -67,33 +67,95 @@ In Intel syntax, square brackets `[...]` **dereference** a memory address (readi
   * `DWORD PTR [addr]` (4 bytes / 32 bits)
   * `QWORD PTR [addr]` (8 bytes / 64 bits)
 
+### Linear Addressing & Virtual Memory
+Registers are fast but limited, so bulk data lives in memory. Each address refers to **1 byte**.
+
+* **Usable 64-bit Linux range:** `0x10000` to `0x7fffffffffff` (~127 TiB of virtual address space). Addresses below `0x10000` stay unmapped so `NULL` pointer dereferences crash immediately.
+* **Dynamic regions:** Beyond the initial ELF segments, `mmap` and `malloc` map additional regions at runtime.
+
+### Addressing Modes, Address Calculation & `lea`
+In Intel syntax, `[...]` dereferences an address (like `*ptr` in C). Without brackets, the operand is the register value or constant itself.
+
+* **Scaled-index addressing:** Hardware supports `[base + index * scale + displacement]`, where `scale` is `1`, `2`, `4`, or `8`:
+  ```asm
+  mov rax, 0
+  mov rbx, [rsp + rax*8]     # qword at rsp
+  inc rax
+  mov rcx, [rsp + rax*8]     # next qword (rsp + 8)
+  ```
+* **`mov` vs. `lea`:**
+  * `mov rax, [rbx + rcx*8 + 16]` computes the address and **loads 8 bytes from memory** into `rax`.
+  * `lea rax, [rbx + rcx*8 + 16]` computes the address and stores the **address itself** in `rax` without touching memory (like `&arr[i]`). Compilers also use it for fast arithmetic, and it's useful for checking a computed address before dereferencing it:
+    ```asm
+    mov rax, 1
+    pop rcx
+    lea rbx, [rsp + rax*8 + 5]
+    mov rbx, [rbx]
+    ```
+* **`rip`-relative addressing:** `rip` always points to the **next** instruction. `lea` and `mov` can reference it directly to access data embedded near code (used by PIE binaries under ASLR):
+  ```asm
+  lea rax, [rip]             # address of next instruction
+  lea rax, [rip + 8]         # address of next instruction + 8
+  mov rax, [rip]             # load 8 bytes starting at next instruction
+  ```
+
+### Transfer Sizes (Partials & Pointer Qualifiers)
+* **Partial registers:** The register's width sets the transfer size. An 8-byte write at `0x133337` writes to `0x133337`..`0x13333e`.
+  ```asm
+  mov rax, 0x12345
+  mov rbx, [rax]             # load 8 bytes
+  mov rax, 0x133337
+  mov [rax], ebx             # store lower 4 bytes
+  mov bh, [rax]              # load 1 byte into bh
+  ```
+  > **32-bit partial load:** `mov eax, [rbx]` zeroes the upper 32 bits of `rax`. Storing a 32-bit partial (`mov [rax], ebx`) leaves `rbx` untouched.
+* **Immediate writes:** Writing a constant directly to memory requires an explicit size qualifier (zero-padded to fit):
+  * `BYTE PTR [addr]` (1 byte)
+  * `WORD PTR [addr]` (2 bytes)
+  * `DWORD PTR [addr]` (4 bytes) — e.g., `mov DWORD PTR [rax], 0x1337`
+  * `QWORD PTR [addr]` (8 bytes)
+  * *NASM note:* Use `DWORD [addr]` without `PTR`.
+
 ---
 
 ## 3. The Hardware Stack
 
-The **stack** is a Last-In, First-Out (LIFO) region of memory managed by the `rsp` register. It serves three critical roles: storing temporary values when registers are scarce, holding local variables inside functions, and recording return addresses so subroutines know where to resume execution.
+The stack is a LIFO region tracked by `rsp`. It holds temporary values, local variables, and function return addresses.
 
-### Downward Growth Mechanics
-By architectural convention on x86-64, the stack **grows downward from higher memory addresses toward lower memory addresses**:
-* **`push reg`:** Subtracts `8` from `rsp` (`sub rsp, 8`), then writes the 64-bit value of `reg` into memory at `[rsp]`.
-* **`pop reg`:** Reads the 64-bit value at `[rsp]` into `reg`, then adds `8` to `rsp` (`add rsp, 8`).
-* **Manual Stack Allocation:** Functions reserve space for local buffers or structs in bulk by subtracting from `rsp` (for example, `sub rsp, 64` reserves 64 bytes) and reclaim that space before returning (`add rsp, 64`).
+### Downward Growth
+On x86-64, the stack grows toward **lower** addresses (`push` decrements `rsp`; `pop` increments it):
+
+* **`push reg`:** `sub rsp, 8` then `mov [rsp], reg`. Leaves `reg` unchanged.
+* **`pop reg`:** `mov reg, [rsp]` then `add rsp, 8`. Can pop into any register.
+* **32-bit immediate limit:** `push imm` only accepts up to a 32-bit immediate (sign-extended to 64 bits). For a 64-bit constant, load it into a register first (`mov rax, 0x...; push rax`).
+* **Bulk allocation:** Subtract from `rsp` to reserve space (`sub rsp, 64`), and add it back before returning (`add rsp, 64`).
+
+### Stack Addresses as a Number Line
+Treat stack addresses as a horizontal number line rather than a vertical box:
+
+```text
+smaller addresses                                      larger addresses
+...  rsp-0x10      rsp-0x08      rsp      rsp+0x08      rsp+0x10  ...
+     <-- push moves rsp left              pop moves rsp right -->
+```
+
+* `[rsp+8]` reads a **larger** address (older data).
+* `[rsp-8]` reads a **smaller** address (below the current top of the stack).
 
 ### Initial Process Stack Layout (`execve`)
-Before the kernel jumps to a newly launched program's entry point (`_start`), it populates the top of the user-space stack with command-line arguments and environment variables:
+Before jumping to `_start`, the kernel places program launch data at the initial `rsp` and higher addresses:
 
 ```text
 Higher Addresses
 +-----------------------------------+
-| NULL                              |  End of envp[] pointer array
-| envp[0], envp[1], ...             |  Pointers to "KEY=VALUE" environment strings
-| NULL                              |  End of argv[] pointer array
-| argv[0], argv[1], ...             |  Pointers to command-line argument strings
-| argc                              |  <-- Initial rsp points here (64-bit integer)
+| NULL                              |  End of envp[]
+| envp[0], envp[1], ...             |  Pointers to "KEY=VALUE" strings
+| NULL                              |  End of argv[]
+| argv[0], argv[1], ...             |  Pointers to argument strings
+| argc                              |  <-- Initial rsp (64-bit int)
 +-----------------------------------+
-Lower Addresses (Stack grows this way)
+Lower Addresses (stack grows this way)
 ```
-
 ---
 
 ## 4. Bitwise Operations & Integer Arithmetic
@@ -218,6 +280,42 @@ Conditional jumps inspect `rflags` and jump to a target label if the condition h
 * **Little-Endian (x86-64 Host Byte Order):** The **least significant byte (LSB)** is stored at the lowest memory address, and the most significant byte (MSB) is stored at the highest address. For example, the 32-bit integer `0x12345678` is stored in four consecutive memory bytes as `78 56 34 12`.
 * **Big-Endian (Network Byte Order):** The **most significant byte (MSB)** is stored at the lowest memory address (`12 34 56 78`), matching human left-to-right reading order. All standard TCP/IP headers (such as IPv4 addresses and TCP port numbers) require big-endian encoding.
 
+### Why Little-Endian?
+* **ALU Arithmetic:** Multi-byte addition and carries naturally start at the least significant byte and propagate upward.
+* **Pointer Casting:** A value's address is always the address of its lowest byte. Reading a 4-byte `int` as a 1-byte `char` or 2-byte `short` uses the **exact same memory address**—you just read fewer bytes. (Big-endian requires offsetting the pointer.)
+
+### Multi-Byte Size Examples
+Single bytes have no byte order; endianness only applies to values 2 bytes or wider. Zero-padding a value to a wider size places the `00` bytes at the **higher addresses** in little-endian:
+
+| Size | Hex Value | Big-Endian Bytes | Little-Endian Bytes (x86) |
+| :--- | :--- | :--- | :--- |
+| **8-bit (1 byte)** | `0x41` | `41` | `41` |
+| **16-bit (2 bytes)** | `0x1234` | `12 34` | `34 12` |
+| **32-bit (4 bytes)** | `0x44434241` | `44 43 42 41` | `41 42 43 44` |
+| **64-bit (8 bytes)** | `0x0000000044434241` | `00 00 00 00 44 43 42 41` | `41 42 43 44 00 00 00 00` |
+
+### Memory Order vs. Register Values
+Endianness only exists **in memory** (hex dumps, debuggers, raw buffers, exploits). Pushing a register and popping it back preserves the value automatically. The main trap is translating between raw memory order and hex register printouts:
+
+```text
+Memory ([rdi+0] .. [rdi+7]):  41 42 43 44 45 46 47 48
+After `mov rax, [rdi]`:       rax = 0x4847464544434241
+```
+
+The bytes never moved—the CPU simply treats `[rdi+0]` (`0x41`) as the least significant byte of `rax`, which prints on the far right in hex.
+
+### x86 Data Size Terminology
+Disassembly and assembler directives use fixed names for operand widths:
+
+| Name | Bits | Bytes | `rax` Sub-Register | Memory Directive |
+| :--- | :--- | :--- | :--- | :--- |
+| **byte** | 8 | 1 | `al` | `BYTE PTR [rdi]` |
+| **word** (`short`) | 16 | 2 | `ax` | `WORD PTR [rdi]` |
+| **dword** (doubleword) | 32 | 4 | `eax` | `DWORD PTR [rdi]` |
+| **qword** (quadword) | 64 | 8 | `rax` | `QWORD PTR [rdi]` |
+
+> **The "Word" Collision:** In x86 assembly, a `WORD` is **always 16 bits** (a legacy holdover from the 16-bit 8086). In general computer architecture, a **machine word** means the CPU's native register width (64 bits on x86-64).
+
 ### Constructing Null-Terminated Strings on the Stack
 Because x86-64 registers are little-endian, loading an immediate hex constant into a register and pushing it onto the stack writes the lowest byte of the constant to `[rsp]` first. To place the 8-byte string `"/flag\0\0\0"` on the stack, reverse its ASCII bytes in the immediate literal:
 
@@ -227,6 +325,10 @@ push rax                      # Memory at [rsp] now contains: 2f 66 6c 61 67 00 
 mov rdi, rsp                  # rdi now points to a valid C-style null-terminated string
 ```
 
+### Reconstructing Structs from Disassembly
+Compiled code does not have to check struct fields in memory order. When reversing a struct check (e.g., `mov ax, [rdi+12]` followed by `mov rax, [rdi+0]`), always:
+1. Convert each compared immediate from register hex to little-endian memory bytes.
+2. Place those bytes at the exact `[base + offset]` used in the load instruction, rather than concatenating in the order the instructions appear.
 ---
 
 ## 9. Extended Data Movement & String Primitives
