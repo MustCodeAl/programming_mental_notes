@@ -4,95 +4,103 @@
 
 ## 1. CPU Registers & Data Representation
 
-A **CPU register** is a tiny, ultra-fast storage location built directly inside the processor chip. Unlike main memory (RAM), which requires bus transactions and takes dozens to hundreds of CPU clock cycles to access, registers operate at processor speed (often within a single clock cycle). Virtually all arithmetic, logic, and address calculations happen inside registers.
+A **CPU register** is a tiny, ultra-fast storage location built directly inside the processor chip. Unlike RAM (which takes dozens to hundreds of clock cycles to access), registers operate at processor speed—virtually all arithmetic, logic, and address calculations happen here.
 
-The x86-64 architecture provides **16 general-purpose 64-bit registers** alongside the instruction pointer (`rip`, which holds the memory address of the next instruction to execute) and the flags register (`rflags`, which stores status bits from recent comparisons and arithmetic).
+x86-64 provides **16 general-purpose 64-bit registers**, plus `rip` (next instruction address) and `rflags` (status bits from comparisons and arithmetic).
+
+### Register Names & Roles
+
+| Register | Stands For | General Role | Syscall Role |
+| :--- | :--- | :--- | :--- |
+| **`rax`** | **R**egister **A**ccumulator | Primary workspace for math and logic; holds a function's **return value** and acts as the lower 64 bits (and quotient) in `mul`/`div`. | Tells the kernel **which syscall to run** (`0`=`read`, `1`=`write`, `60`=`exit`), then holds the **result** (bytes transferred, new `fd`, or negative error code). |
+| **`rdi`** | **R**egister **D**estination **I**ndex | Passes the **1st argument** to a function; in hardware string/memory instructions (`rep movsb`/`stosb`), points to the **destination buffer** being written to. | **1st arg:** identifies **what to act on**—the file/socket descriptor (`fd`) for `read`/`write`/`close`, the file path string for `open`, or the exit code for `exit`. |
+| **`rsi`** | **R**egister **S**ource **I**ndex | Passes the **2nd argument** to a function; in hardware string/memory instructions (`rep movsb`), points to the **source buffer** being copied from. | **2nd arg:** provides the **data or options**—the memory buffer (`buf`) to read into or write from, access `flags` for `open`, or address struct (`sockaddr`) for `bind`. |
+| **`rdx`** | **R**egister **D**ata | Passes the **3rd argument** to a function; holds the **upper 64 bits** (and remainder) in 128-bit `mul`/`div`, and serves as a 2nd return register for large structs. | **3rd arg:** sets the **size or permissions**—how many bytes to `read`/`write`, file permission bits (`mode`) when creating a file with `open`, or struct size (`addrlen`) for `bind`. |
+| **`rcx`** | **R**egister **C**ounter | Passes the **4th argument** to a function; tracks **iteration/byte counts** for `loop` and `rep` instructions, and holds variable bit-shift amounts (`cl`). | **Overwritten by the CPU**—hardware automatically saves the return address (`rip`) here when `syscall` runs, so it cannot pass syscall arguments. |
+| **`rbx`** | **R**egister **B**ase | General-purpose **callee-saved** register—functions must preserve it, making it ideal for long-lived values (like loop totals or a base divisor) across `call`s. | **Preserved by the kernel**—safe for holding values you need after the syscall finishes (such as total bytes read). |
+| **`rsp`** | **R**egister **S**tack **P**ointer | Always points to the **current top of the stack**; automatically adjusted by `push`, `pop`, `call`, and `ret`, and subtracted to allocate local stack buffers. | **Preserved by the kernel**—commonly used to allocate temporary buffers or strings on the stack and pass their address in `rdi`/`rsi`. |
+| **`rbp`** | **R**egister **B**ase **P**ointer | Stays fixed at the start of the current function's stack space so local variables keep the same offset (like `[rbp - 8]`) even while `rsp` moves up and down (**callee-saved**). | **Preserved by the kernel**—keeps your local stack frame intact across syscalls. |
+| **`r8` – `r9`** | **R**egisters **8** – **9** | Pass the **5th & 6th arguments** to a function; otherwise used as temporary caller-saved scratch registers for intermediate calculations or pointers. | **5th & 6th args** for syscalls that need extra parameters (e.g., passing the backing `fd` and byte `offset` to `mmap`). |
+| **`r10`** | **R**egister **10** | Temporary **caller-saved** scratch register for intermediate values, pointers, or counters that don't need to survive a function call. | **4th arg** (used instead of `rcx` because `syscall` clobbers `rcx`)—passes extra options like mapping `flags` in `mmap` or `rusage` in `wait4`. |
+| **`r11`** | **R**egister **11** | Temporary **caller-saved** scratch register for short-lived math or pointer work between calls. | **Overwritten by the CPU**—hardware automatically saves `rflags` here when `syscall` runs. |
+| **`r12` – `r15`** | **R**egisters **12** – **15** | General-purpose **callee-saved** registers—guaranteed to survive function calls, making them the go-to storage for persistent pointers, handles, or state. | **Preserved by the kernel**—ideal for keeping long-lived handles like `server_fd`, `client_fd`, and buffer pointers safe across multiple syscalls. |
+| **`rip`** | **R**egister **I**nstruction **P**ointer | Points to the **next machine instruction** to execute; also used as a base for `rip`-relative addressing so PIE binaries can find globals under ASLR. | **Saved into `rcx`** when entering kernel mode, then restored by `sysret` so execution resumes right after `syscall`. |
+| **`rflags`** | **R**egister **Flags** | Stores individual **status bits** (`ZF`, `SF`, `CF`, `OF`) updated by `cmp`, `test`, and arithmetic so conditional jumps (`je`, `jg`, `jb`) know whether to branch. | **Saved into `r11`** when entering kernel mode, then restored by `sysret` on return. |
+
+**Caller-saved vs. Callee-saved:**
+* **Caller-saved (`rax`, `rdi`, `rsi`, `rdx`, `rcx`, `r8`–`r11`):** A called function can freely overwrite these. If you need a value after `call`, `push` it before and `pop` it after.
+* **Callee-saved (`rbx`, `rbp`, `rsp`, `r12`–`r15`):** A called function must restore these before `ret`—safe for values you want to keep across calls. *(See Section 10 for full ABI rules.)*
+
+**Sub-register suffix letters:** `d` = Doubleword (32-bit), `w` = Word (16-bit), `b` = Byte (8-bit), `h` = High byte (bits 8–15), `l` = Low byte (bits 0–7).
+
+**Why the `x` in `rax`/`rbx`/`rcx`/`rdx`?** Legacy 16-bit suffix (*eXtended*) from the 8086, meaning the combined **H**igh + **L**ow 8-bit pair. The leading letter stays the same (**A**ccumulator, **B**ase, **C**ounter, **D**ata): `ah`/`al` = `ax`, `bh`/`bl` = `bx`, `ch`/`cl` = `cx`, `dh`/`dl` = `dx`.
 
 ### Sub-Register Bit Slicing
-For backward compatibility with 32-bit (IA-32), 16-bit (8086), and 8-bit architectures, you can read or write smaller portions ("slices") of any 64-bit register directly:
+For backward compatibility with 32-bit, 16-bit, and 8-bit code, you can read or write smaller portions ("slices") of any 64-bit register directly:
 
-| 64-bit (`QWORD`) | Lower 32-bit (`DWORD`) | Lower 16-bit (`WORD`) | Lower 8-bit (`BYTE`) | System V AMD64 ABI / Hardware Role |
-| :--- | :--- | :--- | :--- | :--- |
-| `rax` | `eax` | `ax` | `al` | Primary return value; Linux syscall number |
-| `rdi` | `edi` | `di` | `dil` | 1st integer/pointer argument |
-| `rsi` | `esi` | `si` | `sil` | 2nd integer/pointer argument |
-| `rdx` | `edx` | `dx` | `dl` | 3rd integer/pointer argument; upper 64 bits of 128-bit multiply/divide |
-| `rcx` | `ecx` | `cx` | `cl` | 4th function argument; implicit counter for shifts and string loops |
-| `r10` | `r10d` | `r10w` | `r10b` | 4th Linux syscall argument (replaces `rcx` during `syscall`) |
-| `r8` | `r8d` | `r8w` | `r8b` | 5th function/syscall argument |
-| `r9` | `r9d` | `r9w` | `r9b` | 6th function/syscall argument |
-| `rsp` | `esp` | `sp` | `spl` | Hardware stack pointer (always points to the current top of the stack) |
-| `rbp` | `ebp` | `bp` | `bpl` | Frame/base pointer (anchors local variables on the stack; callee-saved) |
-| `rbx` | `ebx` | `bx` | `bl` | General-purpose storage (callee-saved) |
-| `r12`–`r15` | `r12d`–`r15d` | `r12w`–`r15w` | `r12b`–`r15b` | General-purpose storage (callee-saved) |
+| 64-bit (`QWORD`) | Lower 32-bit (`DWORD`) | Lower 16-bit (`WORD`) | Lower 8-bit (`BYTE`) |
+| :--- | :--- | :--- | :--- |
+| `rax` | `eax` | `ax` | `al` |
+| `rdi` | `edi` | `di` | `dil` |
+| `rsi` | `esi` | `si` | `sil` |
+| `rdx` | `edx` | `dx` | `dl` |
+| `rcx` | `ecx` | `cx` | `cl` |
+| `r10` | `r10d` | `r10w` | `r10b` |
+| `r8` | `r8d` | `r8w` | `r8b` |
+| `r9` | `r9d` | `r9w` | `r9b` |
+| `rsp` | `esp` | `sp` | `spl` |
+| `rbp` | `ebp` | `bp` | `bpl` |
+| `rbx` | `ebx` | `bx` | `bl` |
+| `r12`–`r15` | `r12d`–`r15d` | `r12w`–`r15w` | `r12b`–`r15b` |
 
 ### The 32-Bit Zero-Extension Rule
-x86-64 handles partial writes differently depending on register width:
-* **Writing to a 32-bit register** (such as `mov eax, 1` or `xor eax, eax`) **automatically clears the upper 32 bits** of the 64-bit `rax` register to `0`. Because of this hardware rule, `xor eax, eax` is the idiomatic way to zero out all 64 bits of `rax` using fewer machine-code bytes than `mov rax, 0`.
-* **Writing to a 16-bit or 8-bit register** (such as `mov ax, 1` or `mov al, 1`) **leaves the upper 48 or 56 bits untouched**. If `rax` previously held garbage in its upper bytes, writing only to `al` preserves those upper bits.
+* **Writing to a 32-bit register** (e.g., `mov eax, 1` or `xor eax, eax`) **automatically clears the upper 32 bits** of the 64-bit register to `0`. This is why `xor eax, eax` is the idiomatic, shortest way to zero out all 64 bits of `rax`.
+* **Writing to a 16-bit or 8-bit register** (e.g., `mov ax, 1` or `mov al, 1`) **leaves the upper 48 or 56 bits untouched**.
 
 ---
 
 ## 2. Virtual Memory, Paging & ELF Linking
 
-When a Linux program runs, it never interacts with physical RAM chips directly. Instead, the operating system kernel and the CPU's **Memory Management Unit (MMU)** provide every process with its own isolated **virtual address space** (on x86-64 Linux, user space spans `0x0000000000000000` through `0x00007fffffffffff`).
+Linux programs never access physical RAM directly. The kernel and the CPU's **Memory Management Unit (MMU)** give every process its own isolated **virtual address space**, where each address refers to **1 byte**.
 
 ### How Virtual Memory Works
-* **Pages and Page Tables:** Virtual memory is divided into fixed-size blocks called **pages** (typically **4 KiB**, or 4,096 bytes). The kernel maintains multi-level **page tables** that map each virtual page to a physical frame in RAM (or mark it unmapped).
-* **Hardware Permissions:** Every page table entry enforces **Read (`R`)**, **Write (`W`)**, and **Execute (`X`)** permissions. Attempting to write to a read-only page, execute data on a non-executable stack, or dereference an unmapped address triggers a hardware page fault, causing the kernel to terminate the process with `SIGSEGV` (Segmentation Fault).
+* **Address Range & NULL Guard:** On x86-64 Linux, user space spans `0x0000000000000000` through `0x00007fffffffffff` (~127 TiB). Addresses below `0x10000` stay unmapped so `NULL` pointer dereferences crash immediately.
+* **Pages & Page Tables:** Virtual memory is divided into fixed **4 KiB (4,096-byte) pages**. Multi-level **page tables** map each virtual page to a physical RAM frame (or mark it unmapped).
+* **Hardware Permissions:** Every page enforces **Read (`R`)**, **Write (`W`)**, and **Execute (`X`)** permissions. Violating them (or touching an unmapped address) triggers a hardware page fault and terminates the process with `SIGSEGV`.
+* **Dynamic Regions:** Beyond the initial ELF segments, `mmap` and `malloc` map additional regions at runtime.
 
 ### Process Memory Segments & ELF Sections
-When the kernel loads an **ELF (Executable and Linkable Format)** binary into memory, it maps distinct sections with specific permissions:
+When the kernel loads an **ELF (Executable and Linkable Format)** binary, it maps distinct sections with specific permissions:
 
 | Segment / Section | Permissions | Contents & Purpose |
 | :--- | :--- | :--- |
-| **`.text`** | `R-X` | Compiled machine instructions. Read-only and executable so code cannot accidentally overwrite itself. |
+| **`.text`** | `R-X` | Compiled machine instructions. Read-only and executable so code cannot overwrite itself. |
 | **`.rodata`** | `R--` | Read-only data such as string literals (`"Hello, world\0"`) and constant lookup tables. |
-| **`.data`** | `RW-` | Initialized global and static variables whose values are known at compile time. |
-| **`.bss`** | `RW-` | Uninitialized global and static variables. Takes zero bytes on disk; the kernel zero-fills this region in memory at startup. |
+| **`.data`** | `RW-` | Initialized global and static variables known at compile time. |
+| **`.bss`** | `RW-` | Uninitialized global and static variables (zero bytes on disk; zero-filled by the kernel at startup). |
 | **Heap** | `RW-` | Dynamic runtime memory (`malloc`, `brk`, `mmap`), growing upward toward higher addresses. |
 | **Stack** | `RW-` | Per-thread call frames, return addresses, and local variables, growing downward toward lower addresses. |
 
-### Addressing Modes, `mov` vs. `lea` & Pointer Qualifiers
-In Intel syntax, square brackets `[...]` **dereference** a memory address (reading or writing the bytes stored at that location), much like `*ptr` in C. Without brackets, an operand refers to the register value or constant itself.
-
-* **Scaled-Index Addressing:** x86-64 can compute complex array or struct offsets in a single instruction using `[base + index * scale + displacement]`, where `scale` must be `1`, `2`, `4`, or `8` (matching standard byte, 16-bit, 32-bit, and 64-bit element sizes).
-* **`mov` vs. `lea` (Load Effective Address):**
-  * `mov rax, [rbx + rcx*8 + 16]` calculates the address `rbx + rcx*8 + 16`, **reads 8 bytes from memory** at that location, and stores the loaded value into `rax`.
-  * `lea rax, [rbx + rcx*8 + 16]` calculates that exact same address `rbx + rcx*8 + 16`, **does not touch memory**, and stores the resulting address itself into `rax` (like `&arr[i]` in C). Compilers frequently use `lea` as a fast three-operand arithmetic instruction.
-* **`rip`-Relative Addressing:** Modern Position-Independent Executables (PIE) locate global variables relative to the current instruction pointer (`lea rsi, [rip + msg]`), allowing the kernel to load the program at any randomized base address (ASLR) without patching code bytes.
-* **Pointer Size Qualifiers:** When copying an immediate number into memory, the CPU does not know how many bytes to write unless you specify a size qualifier:
-  * `BYTE PTR [addr]` (1 byte / 8 bits)
-  * `WORD PTR [addr]` (2 bytes / 16 bits)
-  * `DWORD PTR [addr]` (4 bytes / 32 bits)
-  * `QWORD PTR [addr]` (8 bytes / 64 bits)
-
-### Linear Addressing & Virtual Memory
-Registers are fast but limited, so bulk data lives in memory. Each address refers to **1 byte**.
-
-* **Usable 64-bit Linux range:** `0x10000` to `0x7fffffffffff` (~127 TiB of virtual address space). Addresses below `0x10000` stay unmapped so `NULL` pointer dereferences crash immediately.
-* **Dynamic regions:** Beyond the initial ELF segments, `mmap` and `malloc` map additional regions at runtime.
-
 ### Addressing Modes, Address Calculation & `lea`
-In Intel syntax, `[...]` dereferences an address (like `*ptr` in C). Without brackets, the operand is the register value or constant itself.
+In Intel syntax, square brackets `[...]` **dereference** a memory address (like `*ptr` in C). Without brackets, the operand is the register value or constant itself.
 
-* **Scaled-index addressing:** Hardware supports `[base + index * scale + displacement]`, where `scale` is `1`, `2`, `4`, or `8`:
+* **Scaled-Index Addressing:** Hardware computes array or struct offsets in one instruction using `[base + index * scale + displacement]`, where `scale` must be `1`, `2`, `4`, or `8`:
   ```asm
   mov rax, 0
   mov rbx, [rsp + rax*8]     # qword at rsp
   inc rax
   mov rcx, [rsp + rax*8]     # next qword (rsp + 8)
   ```
-* **`mov` vs. `lea`:**
+* **`mov` vs. `lea` (Load Effective Address):**
   * `mov rax, [rbx + rcx*8 + 16]` computes the address and **loads 8 bytes from memory** into `rax`.
-  * `lea rax, [rbx + rcx*8 + 16]` computes the address and stores the **address itself** in `rax` without touching memory (like `&arr[i]`). Compilers also use it for fast arithmetic, and it's useful for checking a computed address before dereferencing it:
+  * `lea rax, [rbx + rcx*8 + 16]` computes the exact same address and stores the **address itself** in `rax` without touching memory (like `&arr[i]` in C). Compilers also use it as a fast arithmetic instruction, and it's handy for inspecting a computed address before dereferencing:
     ```asm
     mov rax, 1
     pop rcx
     lea rbx, [rsp + rax*8 + 5]
     mov rbx, [rbx]
     ```
-* **`rip`-relative addressing:** `rip` always points to the **next** instruction. `lea` and `mov` can reference it directly to access data embedded near code (used by PIE binaries under ASLR):
+* **`rip`-Relative Addressing:** `rip` always points to the **next** instruction. Position-Independent Executables (PIE) locate globals and embedded data relative to `rip` so the kernel can randomize the base address (ASLR) without patching code:
   ```asm
   lea rax, [rip]             # address of next instruction
   lea rax, [rip + 8]         # address of next instruction + 8
@@ -100,21 +108,20 @@ In Intel syntax, `[...]` dereferences an address (like `*ptr` in C). Without bra
   ```
 
 ### Transfer Sizes (Partials & Pointer Qualifiers)
-* **Partial registers:** The register's width sets the transfer size. An 8-byte write at `0x133337` writes to `0x133337`..`0x13333e`.
+* **Partial Registers:** The register's width sets the transfer size. An 8-byte write at `0x133337` writes to `0x133337`..`0x13333e`:
   ```asm
   mov rax, 0x12345
   mov rbx, [rax]             # load 8 bytes
   mov rax, 0x133337
-  mov [rax], ebx             # store lower 4 bytes
+  mov [rax], ebx             # store lower 4 bytes (leaves rbx untouched)
   mov bh, [rax]              # load 1 byte into bh
   ```
-  > **32-bit partial load:** `mov eax, [rbx]` zeroes the upper 32 bits of `rax`. Storing a 32-bit partial (`mov [rax], ebx`) leaves `rbx` untouched.
-* **Immediate writes:** Writing a constant directly to memory requires an explicit size qualifier (zero-padded to fit):
-  * `BYTE PTR [addr]` (1 byte)
-  * `WORD PTR [addr]` (2 bytes)
-  * `DWORD PTR [addr]` (4 bytes) — e.g., `mov DWORD PTR [rax], 0x1337`
-  * `QWORD PTR [addr]` (8 bytes)
-  * *NASM note:* Use `DWORD [addr]` without `PTR`.
+* **Immediate Writes:** Writing a constant directly to memory requires an explicit size qualifier (zero-padded to fit):
+  * `BYTE PTR [addr]` (1 byte / 8 bits)
+  * `WORD PTR [addr]` (2 bytes / 16 bits)
+  * `DWORD PTR [addr]` (4 bytes / 32 bits) — e.g., `mov DWORD PTR [rax], 0x1337`
+  * `QWORD PTR [addr]` (8 bytes / 64 bits)
+  * *NASM note:* Omit `PTR` (e.g., `mov DWORD [rax], 0x1337`).
 
 ---
 
@@ -156,67 +163,95 @@ Higher Addresses
 +-----------------------------------+
 Lower Addresses (stack grows this way)
 ```
+
 ---
 
-## 4. Bitwise Operations & Integer Arithmetic
+## 4. Bitwise Operations, Bit Tricks & Integer Arithmetic
 
-At the hardware level, all integers, characters, memory addresses, and CPU flags are stored as binary bit patterns. Bitwise instructions manipulate individual bits directly without carries between columns.
+At the hardware level, all integers, characters, addresses, and flags are binary bit patterns. Bitwise instructions operate on individual bits directly without carries between columns.
 
-### Essential Bitwise Idioms
-* **Zeroing a Register (`xor eax, eax`):** XORing any value with itself always produces `0`.
-* **Bit Masking (`and rax, 0xff`):** Keeps only the lowest 8 bits (`0x00`–`0xff`) and clears all upper bits to `0`.
-* **Setting Specific Bits (`or al, 0x20`):** Forces bit 5 to `1` while leaving all other bits unchanged.
-* **Clearing Specific Bits (`and al, 0xdf`):** `0xdf` is `11011111` in binary; ANDing with it forces bit 5 to `0` while keeping every other bit intact.
-* **Bit Shifts (`shl` / `shr` / `sar`):**
-  * `shl rax, n` shifts bits left by `n` positions (fast unsigned multiplication by $2^n$).
-  * `shr rax, n` shifts bits right logically, filling vacated upper bits with `0` (unsigned division by $2^n$).
-  * `sar rax, n` shifts bits right arithmetically, copying the original sign bit into vacated upper bits (signed division by $2^n$).
+### Common Bit Tricks & Idioms
+
+| Goal | Instruction | How It Works |
+| :--- | :--- | :--- |
+| **Zero a register** | `xor eax, eax` | Anything XORed with itself is `0` (and 32-bit write clears upper 32 bits). |
+| **Even or odd** | `and rax, 1` or `test al, 1` | Checks bit 0 (LSB): `0` = even (`jz`), `1` = odd (`jnz`). `test` checks without modifying the register. |
+| **Mask bits** | `and rax, 0xff` | Keeps only bits where the mask has `1`s (here, lowest 8 bits `0x00`–`0xff`) and clears the rest to `0`. |
+| **Set specific bits** | `or al, 0x20` | Forces bit 5 to `1` while leaving all other bits unchanged. |
+| **Clear specific bits** | `and al, 0xdf` | `0xdf` = `11011111`; clears bit 5 to `0` while keeping all other bits intact. |
+| **Lowercase ASCII letter** | `or al, 0x20` | Sets bit 5 (`'A'` `0x41` → `'a'` `0x61`). Safe on letters `'A'`–`'Z'` (already-lowercase stays lowercase). |
+| **Uppercase ASCII letter** | `and al, 0xdf` | Clears bit 5 (`'a'` `0x61` → `'A'` `0x41`). Safe on letters `'a'`–`'z'` (already-uppercase stays uppercase). |
+| **Swap ASCII case** | `xor al, 0x20` | Flips bit 5 (`'A'` ↔ `'a'`). Only apply to alphabetic characters (check `'A'`–`'Z'` / `'a'`–`'z'` first). |
+| **Double a number** | `shl rax, 1` | Shifts bits left by 1 (fast multiply by $2^1$; `shl rax, n` multiplies by $2^n$). |
+| **Halve a number (unsigned)** | `shr rax, 1` | Logical right shift fills top bit with `0` (unsigned divide by $2^1$; `shr rax, n` divides by $2^n$). |
+| **Halve a number (signed)** | `sar rax, 1` | Arithmetic right shift copies the sign bit into vacated upper bits (signed divide by $2^n$). |
+
+### Reversing Calculations
+When reverse-engineering a binary that transforms your input before a `cmp`, **work backward from the final target value** and apply the inverse of each instruction in reverse order:
+
+* **`add` ↔ `sub`:** If the binary does `add rax, 0x10` then `cmp rax, 0x50`, reverse it with `0x50 - 0x10 = 0x40`.
+* **`xor` is its own inverse:** `(x ^ key) ^ key == x`. If the binary does:
+  ```asm
+  xor BYTE PTR [rax], 0x2a
+  cmp BYTE PTR [rax], 0x4b
+  ```
+  reverse it by XORing the target with the same key: `0x4b ^ 0x2a = 0x61` (`'a'`).
+* **`shl` ↔ `shr`:** Shifting left by `n` is undone by shifting right by `n` (assuming no high bits were shifted off and lost).
+* **Order matters:** Undo the *last* transformation first (e.g., for `(x + 5) ^ 0x2a == target`, undo `^ 0x2a` first, then `- 5`).
 
 ### Integer Division (`div` and `idiv`)
-Unlike `add` or `imul`, x86-64 integer division uses fixed registers and expects a **128-bit dividend** formed by concatenating `rdx` (upper 64 bits) and `rax` (lower 64 bits), written as `rdx:rax`:
+x86-64 integer division uses fixed registers and expects a **128-bit dividend** formed by `rdx:rax` (`rdx` = upper 64 bits, `rax` = lower 64 bits):
 1. Load the 64-bit dividend into `rax`.
-2. Clear `rdx` (`xor rdx, rdx`) for unsigned `div`, or sign-extend `rax` into `rdx` (`cqo`) for signed `idiv`. **Forgetting to prepare `rdx` leaves leftover values in the upper 64 bits, causing either wrong results or a hardware divide-overflow exception (`SIGFPE`).**
-3. Execute `div rbx` (or `idiv rbx`): the **quotient** is written to `rax`, and the **remainder** is written to `rdx`.
+2. Clear `rdx` (`xor rdx, rdx`) for unsigned `div`, or sign-extend `rax` into `rdx` (`cqo`) for signed `idiv`. **Forgetting this leaves garbage in `rdx`, causing wrong results or `SIGFPE`.**
+3. Execute `div rbx` (or `idiv rbx`): **quotient** → `rax`, **remainder** → `rdx`.
 
 ---
 
 ## 5. Binary Inspection & Runtime Introspection
 
-Before running or debugging a compiled binary, systems programmers inspect both its static file layout on disk and its dynamic behavior at runtime:
+Before running or debugging a compiled binary, inspect its static layout on disk and its dynamic behavior at runtime:
 
 | Tool | Inspection Type | What It Reveals |
 | :--- | :--- | :--- |
 | **`file binary`** | Static | File format (ELF 64-bit), target CPU (x86-64), linking mode (static vs. dynamic), and whether debug symbols are stripped. |
 | **`strings binary`** | Static | Printable ASCII/UTF-8 character sequences embedded in `.rodata` or `.data`. |
 | **`readelf -a binary`** | Static | ELF headers, section offsets, memory segment permissions, entry point address, and imported dynamic symbols. |
-| **`objdump -d -M intel binary`** | Static | Disassembles executable machine code in `.text` back into human-readable Intel-syntax assembly instructions. |
-| **`strace ./binary`** | Dynamic | Traces every **Linux system call** made by the process at runtime, printing syscall names, arguments, and return codes. |
-| **`ltrace ./binary`** | Dynamic | Traces calls to shared **C library functions** (such as `printf`, `malloc`, or `strcmp`) in dynamically linked binaries. |
+| **`objdump -d -M intel binary`** | Static | Disassembles executable machine code in `.text` into Intel-syntax assembly. |
+| **`objdump -s -j .rodata binary`** | Static | Dumps the raw hex and ASCII contents of the `.rodata` section. |
+| **`strace ./binary`** | Dynamic | Traces every **Linux system call** at runtime (names, arguments, return codes). |
+| **`ltrace ./binary`** | Dynamic | Traces calls to shared **C library functions** (`printf`, `malloc`, `strcmp`) in dynamically linked binaries. |
+
+### Finding Hardcoded Strings & Data in `.rodata`
+Values being checked aren't always embedded directly in instructions as immediate operands—hardcoded strings (such as passwords or expected arguments) usually live in the binary's **`.rodata`** (read-only data) section instead. Three ways to extract them:
+
+1. **GDB (`si` + `x`):** Step (`si`) to the comparison instruction and examine the register pointing to the string (e.g., `x/s $rsi` or `x/s $rdi`).
+2. **`strings /path/to/binary`:** Lists all printable strings in the binary. Output can be noisy, but the target string will be in there.
+3. **`objdump -s -j .rodata /path/to/binary`:** Dumps the raw hex + ASCII contents of `.rodata` directly without running the binary.
 
 ---
 
 ## 6. Linux System Calls & Ring Transitions
 
 ### What Is a System Call?
-Modern operating systems separate execution into two hardware privilege levels enforced by the CPU:
-* **User Mode (Ring 3):** Where normal applications run. Code in Ring 3 cannot directly read raw disk sectors, send network packets, allocate physical RAM pages, or terminate other processes. Attempting privileged hardware operations directly causes a CPU protection fault.
-* **Kernel Mode (Ring 0):** Where the Linux kernel runs with unrestricted access to CPU hardware, memory tables, filesystems, and network interfaces.
+The CPU enforces two hardware privilege levels:
+* **User Mode (Ring 3):** Where normal applications run—cannot directly touch disk, network, physical RAM, or other processes.
+* **Kernel Mode (Ring 0):** Where the Linux kernel runs with full hardware access.
 
-A **system call (syscall)** is the controlled interface that allows a Ring 3 user program to ask the Ring 0 kernel to perform a privileged operation on its behalf (such as opening a file, reading bytes from a socket, spawning a new process, or exiting cleanly).
+A **system call (syscall)** is the controlled interface allowing Ring 3 code to ask the Ring 0 kernel to perform a privileged operation (opening files, reading sockets, spawning processes, exiting).
 
 ### How `syscall` Works at the Hardware Level
-1. Your program loads the **syscall number** (an integer identifying which kernel service you want) into `rax`, and places up to six arguments into **`rdi`, `rsi`, `rdx`, `r10`, `r8`, `r9`**.
-2. Your program executes the **`syscall`** instruction.
-3. The CPU saves the user-space return address (`rip`) into `rcx`, saves `rflags` into `r11`, switches privilege level from Ring 3 to Ring 0, and jumps to the kernel's system call dispatcher.
-4. The kernel validates the arguments, performs the requested operation, places the result (or a negative error code like `-ENOENT`) into `rax`, and executes `sysret` to return control to user space at the instruction immediately following `syscall`.
+1. Load the **syscall number** into `rax` and up to six arguments into **`rdi`, `rsi`, `rdx`, `r10`, `r8`, `r9`**.
+2. Execute **`syscall`**.
+3. The CPU saves `rip` into `rcx`, saves `rflags` into `r11`, switches Ring 3 → Ring 0, and jumps to the kernel dispatcher.
+4. The kernel executes the request, puts the result (or negative error code like `-ENOENT`) in `rax`, and runs `sysret` to resume user space.
 
-*(Note: Because `syscall` overwrites `rcx` and `r11` in hardware, the Linux syscall ABI uses `r10` instead of `rcx` for the 4th argument, unlike regular C function calls.)*
+*(Because `syscall` overwrites `rcx` and `r11` in hardware, Linux syscalls use `r10` instead of `rcx` for the 4th argument.)*
 
 ### File Descriptors
-When a process opens a file, pipe, or network socket via `open` or `socket`, the kernel returns a non-negative integer called a **file descriptor (`fd`)**. Every new Linux process starts with three standard descriptors already open:
-* **`0` (`stdin`):** Standard input (keyboard or piped input).
-* **`1` (`stdout`):** Standard output (terminal screen or piped output).
-* **`2` (`stderr`):** Standard error (diagnostic output stream).
+Opening a file, pipe, or socket returns a non-negative integer **file descriptor (`fd`)**. Every process starts with three open:
+* **`0` (`stdin`):** Standard input
+* **`1` (`stdout`):** Standard output
+* **`2` (`stderr`):** Standard error
 
 ### Essential x86-64 Linux Syscalls
 
@@ -235,27 +270,27 @@ When a process opens a file, pipe, or network socket via `open` or `socket`, the
 | **`exit`** | `60` | `int status` | — | — | Terminates process immediately (never returns) |
 | **`wait4`** | `61` | `pid_t pid` (`-1` = any child) | `int *wstatus` | `int options` (`0`) | Reaped child PID |
 
-*(Note: Always invoke `sys_exit` (`rax = 60`) at the end of a standalone assembly program. Without it, the CPU continues executing whatever bytes sit after your last instruction in memory, crashing with `SIGSEGV`.)*
+*(Always invoke `sys_exit` (`rax = 60`) at the end of a standalone assembly program; otherwise the CPU falls off into garbage memory and crashes with `SIGSEGV`.)*
 
 ---
 
 ## 7. Control Flow & CPU Flags (`rflags`)
 
-By default, the CPU fetches and executes instructions sequentially in memory. **Control flow** instructions alter `rip` to implement `if`/`else` branches, `while`/`for` loops, and function calls.
+By default, the CPU executes instructions sequentially. **Control flow** instructions alter `rip` to implement branches, loops, and function calls.
 
 ### How Comparisons Set Flags
-Arithmetic and comparison instructions update individual status bits inside the **`rflags`** register:
-* **Zero Flag (`ZF`):** Set to `1` if the result of an operation was zero.
-* **Sign Flag (`SF`):** Set to `1` if the result was negative (most significant bit is `1`).
-* **Carry Flag (`CF`):** Set to `1` if an **unsigned** operation overflowed or borrowed.
-* **Overflow Flag (`OF`):** Set to `1` if a **signed** two's-complement operation overflowed.
+Arithmetic and comparison instructions update status bits inside **`rflags`**:
+* **Zero Flag (`ZF`):** `1` if the result was zero.
+* **Sign Flag (`SF`):** `1` if the result was negative (MSB is `1`).
+* **Carry Flag (`CF`):** `1` if an **unsigned** operation overflowed or borrowed.
+* **Overflow Flag (`OF`):** `1` if a **signed** two's-complement operation overflowed.
 
-Two instructions exist purely to set flags without modifying their operands:
-* **`cmp a, b`:** Computes `a - b`, updates `ZF`, `SF`, `CF`, and `OF`, and discards the difference.
-* **`test a, b`:** Computes bitwise `a & b`, updates `ZF` and `SF`, and discards the result. `test rax, rax` is the standard way to check whether `rax == 0`.
+Two instructions set flags without modifying their operands:
+* **`cmp a, b`:** Computes `a - b`, updates `ZF`, `SF`, `CF`, `OF`, and discards the result.
+* **`test a, b`:** Computes `a & b`, updates `ZF` and `SF`, and discards the result (`test rax, rax` checks `rax == 0`).
 
 ### Conditional Jump Instructions
-Conditional jumps inspect `rflags` and jump to a target label if the condition holds; otherwise, execution falls through to the next instruction. Choose **unsigned** vs. **signed** mnemonics carefully:
+Choose **unsigned** vs. **signed** mnemonics carefully:
 
 | Instruction | Condition Tested | Signed vs. Unsigned | Flags Checked |
 | :--- | :--- | :--- | :--- |
@@ -275,17 +310,17 @@ Conditional jumps inspect `rflags` and jump to a target label if the condition h
 
 ## 8. Byte Ordering (Endianness)
 
-**Endianness** defines the order in which multi-byte integers (16-bit, 32-bit, or 64-bit values) are laid out across sequential 1-byte memory addresses:
+**Endianness** defines the order in which multi-byte integers are laid out across sequential 1-byte memory addresses:
 
-* **Little-Endian (x86-64 Host Byte Order):** The **least significant byte (LSB)** is stored at the lowest memory address, and the most significant byte (MSB) is stored at the highest address. For example, the 32-bit integer `0x12345678` is stored in four consecutive memory bytes as `78 56 34 12`.
-* **Big-Endian (Network Byte Order):** The **most significant byte (MSB)** is stored at the lowest memory address (`12 34 56 78`), matching human left-to-right reading order. All standard TCP/IP headers (such as IPv4 addresses and TCP port numbers) require big-endian encoding.
+* **Little-Endian (x86-64 Host Byte Order):** **Least significant byte (LSB)** at the lowest address (`0x12345678` → `78 56 34 12`).
+* **Big-Endian (Network Byte Order):** **Most significant byte (MSB)** at the lowest address (`0x12345678` → `12 34 56 78`). Required by TCP/IP headers (IPv4 addresses, TCP ports).
 
 ### Why Little-Endian?
-* **ALU Arithmetic:** Multi-byte addition and carries naturally start at the least significant byte and propagate upward.
-* **Pointer Casting:** A value's address is always the address of its lowest byte. Reading a 4-byte `int` as a 1-byte `char` or 2-byte `short` uses the **exact same memory address**—you just read fewer bytes. (Big-endian requires offsetting the pointer.)
+* **ALU Arithmetic:** Multi-byte addition and carries naturally start at the lowest byte and propagate upward.
+* **Pointer Casting:** Reading a 4-byte `int` as a 1-byte `char` or 2-byte `short` uses the **exact same memory address**—just fewer bytes.
 
 ### Multi-Byte Size Examples
-Single bytes have no byte order; endianness only applies to values 2 bytes or wider. Zero-padding a value to a wider size places the `00` bytes at the **higher addresses** in little-endian:
+Single bytes have no byte order. Zero-padding a value to a wider size places `00` bytes at the **higher addresses** in little-endian:
 
 | Size | Hex Value | Big-Endian Bytes | Little-Endian Bytes (x86) |
 | :--- | :--- | :--- | :--- |
@@ -295,7 +330,7 @@ Single bytes have no byte order; endianness only applies to values 2 bytes or wi
 | **64-bit (8 bytes)** | `0x0000000044434241` | `00 00 00 00 44 43 42 41` | `41 42 43 44 00 00 00 00` |
 
 ### Memory Order vs. Register Values
-Endianness only exists **in memory** (hex dumps, debuggers, raw buffers, exploits). Pushing a register and popping it back preserves the value automatically. The main trap is translating between raw memory order and hex register printouts:
+Endianness only exists **in memory** (hex dumps, debuggers, raw buffers). Pushing and popping a register preserves its value automatically. The main trap is translating between raw memory order and hex register printouts:
 
 ```text
 Memory ([rdi+0] .. [rdi+7]):  41 42 43 44 45 46 47 48
@@ -304,20 +339,10 @@ After `mov rax, [rdi]`:       rax = 0x4847464544434241
 
 The bytes never moved—the CPU simply treats `[rdi+0]` (`0x41`) as the least significant byte of `rax`, which prints on the far right in hex.
 
-### x86 Data Size Terminology
-Disassembly and assembler directives use fixed names for operand widths:
-
-| Name | Bits | Bytes | `rax` Sub-Register | Memory Directive |
-| :--- | :--- | :--- | :--- | :--- |
-| **byte** | 8 | 1 | `al` | `BYTE PTR [rdi]` |
-| **word** (`short`) | 16 | 2 | `ax` | `WORD PTR [rdi]` |
-| **dword** (doubleword) | 32 | 4 | `eax` | `DWORD PTR [rdi]` |
-| **qword** (quadword) | 64 | 8 | `rax` | `QWORD PTR [rdi]` |
-
-> **The "Word" Collision:** In x86 assembly, a `WORD` is **always 16 bits** (a legacy holdover from the 16-bit 8086). In general computer architecture, a **machine word** means the CPU's native register width (64 bits on x86-64).
+> **The "Word" Collision:** In x86 assembly, a `WORD` is **always 16 bits** (legacy 8086). In general computer architecture, a **machine word** means the CPU's native register width (64 bits on x86-64).
 
 ### Constructing Null-Terminated Strings on the Stack
-Because x86-64 registers are little-endian, loading an immediate hex constant into a register and pushing it onto the stack writes the lowest byte of the constant to `[rsp]` first. To place the 8-byte string `"/flag\0\0\0"` on the stack, reverse its ASCII bytes in the immediate literal:
+Because x86-64 is little-endian, reverse ASCII bytes in an immediate literal before pushing it to the stack:
 
 ```asm
 mov rax, 0x00000067616c662f   # Bytes in reverse order: '\0','\0','\0','g','a','l','f','/'
@@ -326,39 +351,38 @@ mov rdi, rsp                  # rdi now points to a valid C-style null-terminate
 ```
 
 ### Reconstructing Structs from Disassembly
-Compiled code does not have to check struct fields in memory order. When reversing a struct check (e.g., `mov ax, [rdi+12]` followed by `mov rax, [rdi+0]`), always:
+Compiled code does not have to check struct fields in memory order. When reversing a struct check (e.g., `mov ax, [rdi+12]` followed by `mov rax, [rdi+0]`):
 1. Convert each compared immediate from register hex to little-endian memory bytes.
-2. Place those bytes at the exact `[base + offset]` used in the load instruction, rather than concatenating in the order the instructions appear.
+2. Place those bytes at the exact `[base + offset]` used in the load instruction, not in instruction order.
+
 ---
 
 ## 9. Extended Data Movement & String Primitives
 
-Beyond basic `mov` and `add`, x86-64 includes specialized instructions that eliminate branches and accelerate memory operations:
-
-* **Zero Extension (`movzx`):** Copies a smaller unsigned integer into a wider register and fills upper bits with `0` (for example, `movzx eax, BYTE PTR [rdi]` loads an unsigned `uint8_t` into 64-bit `rax`).
-* **Sign Extension (`movsx` / `movsxd`):** Copies a smaller signed two's-complement integer into a wider register and replicates its sign bit across all upper bits so negative values stay negative (for example, `movsx rax, BYTE PTR [rdi]` turns `-1` (`0xff`) into `0xffffffffffffffff`).
-* **Conditional Move (`cmovcc`):** Copies a register only if a flag condition holds (such as `cmovg rax, rbx`). Because `cmov` avoids jumping, it prevents CPU branch-misprediction stalls on unpredictable data.
+* **Zero Extension (`movzx`):** Copies a smaller unsigned integer into a wider register and fills upper bits with `0` (e.g., `movzx eax, BYTE PTR [rdi]`).
+* **Sign Extension (`movsx` / `movsxd`):** Copies a smaller signed integer into a wider register and replicates its sign bit across upper bits (e.g., `movsx rax, BYTE PTR [rdi]` turns `-1` (`0xff`) into `0xffffffffffffffff`).
+* **Conditional Move (`cmovcc`):** Copies a register only if a flag condition holds (e.g., `cmovg rax, rbx`), avoiding branch-misprediction stalls.
 * **Hardware String Primitives (`rep movsb` / `rep stosb`):**
-  * `rep movsb` copies `rcx` bytes from `[rsi]` to `[rdi]`, advancing both pointers automatically.
-  * `rep stosb` fills `rcx` bytes starting at `[rdi]` with the byte value in `al` (hardware `memset`).
-  *(Ensure the Direction Flag is cleared with `cld` beforehand so pointers increment upward.)*
+  * `rep movsb` copies `rcx` bytes from `[rsi]` to `[rdi]`, advancing both pointers.
+  * `rep stosb` fills `rcx` bytes at `[rdi]` with `al` (hardware `memset`).
+  *(Clear the Direction Flag with `cld` beforehand so pointers increment upward.)*
 
 ---
 
 ## 10. Subroutines & System V AMD64 Calling Convention
 
-To allow compiled C code, libraries, and assembly routines to interoperate cleanly, Linux on x86-64 enforces the **System V AMD64 ABI** calling convention:
+Linux on x86-64 enforces the **System V AMD64 ABI** so C code, libraries, and assembly interoperate cleanly:
 
 ### How `call` and `ret` Work
-* **`call target`:** Pushes the address of the next instruction (`rip`) onto the stack (`sub rsp, 8; mov [rsp], next_rip`) and jumps to `target`.
-* **`ret`:** Pops the saved return address from `[rsp]` back into `rip` (`mov rip, [rsp]; add rsp, 8`), resuming execution in the caller.
+* **`call target`:** Pushes the next instruction's address (`rip`) onto the stack (`sub rsp, 8; mov [rsp], next_rip`) and jumps to `target`.
+* **`ret`:** Pops the saved return address from `[rsp]` back into `rip` (`mov rip, [rsp]; add rsp, 8`).
 
 ### Register Ownership & Stack Alignment Rules
-* **Argument Passing:** The first six integer or pointer arguments are passed in **`rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`**. Additional arguments are pushed onto the stack right-to-left.
-* **Return Value:** Returned in **`rax`** (and `rdx` for 128-bit values).
-* **Caller-Saved (Volatile) Registers:** `rax`, `rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`, `r10`, `r11`. A called function may freely overwrite these without restoring them. If the caller still needs any of their values after a `call`, the caller must `push` them before `call` and `pop` them afterward.
-* **Callee-Saved (Non-Volatile) Registers:** `rbx`, `rbp`, `rsp`, `r12`, `r13`, `r14`, `r15`. If a function modifies any of these registers, it **must** save their original values on the stack in its prologue and restore them in its epilogue before `ret`.
-* **16-Byte Stack Alignment:** Immediately before executing a `call` instruction, `rsp` must be a multiple of 16 (`rsp % 16 == 0`). Because `call` pushes an 8-byte return address, `rsp % 16 == 8` upon entry to the callee. Pushing `rbp` (8 bytes) in the function prologue restores 16-byte alignment (`rsp % 16 == 0`).
+* **Arguments:** First six integer/pointer args in **`rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`**; extras pushed onto the stack right-to-left.
+* **Return Value:** **`rax`** (plus `rdx` for 128-bit values).
+* **Caller-Saved (Volatile):** `rax`, `rdi`, `rsi`, `rdx`, `rcx`, `r8`–`r11`. Callee may overwrite freely; caller must `push`/`pop` around `call` if needed.
+* **Callee-Saved (Non-Volatile):** `rbx`, `rbp`, `rsp`, `r12`–`r15`. Callee must save in its prologue and restore before `ret`.
+* **16-Byte Stack Alignment:** Right before `call`, `rsp % 16 == 0`. Because `call` pushes an 8-byte return address, `rsp % 16 == 8` on entry; `push rbp` restores 16-byte alignment.
 
 ### Standard Stack Frame Prologue & Epilogue
 
@@ -381,10 +405,9 @@ subroutine:
 
 ## 11. Text Encoding & Integer Serialization (`atoi` / `itoa`)
 
-Computers store text as integer byte codes defined by **ASCII**:
-* Decimal digits `'0'` through `'9'` occupy contiguous byte values **`0x30` (48)** through **`0x39` (57)**.
-* Subtracting `'0'` (`0x30`) from an ASCII digit yields its numeric integer value (`0`–`9`); adding `'0'` converts a numeric digit (`0`–`9`) back into its printable ASCII character.
-* Uppercase letters `'A'`–`'Z'` (`0x41`–`0x5a`) and lowercase letters `'a'`–`'z'` (`0x61`–`0x7a`) differ by a single bit (`0x20`, bit 5).
+Computers store text as **ASCII** byte codes:
+* Digits `'0'`–`'9'` are **`0x30` (48)** through **`0x39` (57)**—subtract `'0'` to parse a digit, add `'0'` to format one.
+* Uppercase `'A'`–`'Z'` (`0x41`–`0x5a`) and lowercase `'a'`–`'z'` (`0x61`–`0x7a`) differ only by bit 5 (`0x20`; see Section 4 for case-conversion bit tricks).
 
 ### Complete `atoi` & `itoa` Assembly Implementation
 
@@ -477,46 +500,44 @@ _start:
 ## 12. Signals, Process Lifecycle & GDB Debugging
 
 ### Asynchronous Signals & Process Lifecycle
-* **Signals:** Software interrupts delivered by the kernel to notify a process of events (such as `SIGSEGV` on invalid memory access, `SIGINT` on `Ctrl+C`, or `SIGCHLD` when a child process exits). Handlers registered via `rt_sigaction` receive a `ucontext` snapshot of all CPU registers and return via `rt_sigreturn` (`rax = 15`).
-* **`fork()` and Copy-on-Write (CoW):** Calling `fork()` (`rax = 57`) clones the calling process. Rather than copying all physical RAM immediately, the kernel shares the parent's page tables marked read-only and duplicates an individual 4 KiB page only when either process writes to it.
-* **Zombie Processes & Reaping:** When a child process calls `exit()`, the kernel frees its memory but retains its exit status entry in the process table until the parent calls `wait4()` (`rax = 61`). An un-reaped terminated child remains a **zombie (`Z`)** process.
+* **Signals:** Software interrupts delivered by the kernel (`SIGSEGV`, `SIGINT`, `SIGCHLD`). Handlers registered via `rt_sigaction` receive a `ucontext` register snapshot and return via `rt_sigreturn` (`rax = 15`).
+* **`fork()` & Copy-on-Write (CoW):** `fork()` (`rax = 57`) clones the process by sharing read-only page tables and duplicating a 4 KiB page only when either process writes to it.
+* **Zombie Processes & Reaping:** A terminated child remains a **zombie (`Z`)** in the process table until the parent calls `wait4()` (`rax = 61`) to reap its exit status.
 
 ### Building & Debugging Assembly with GDB
-Assemble and link raw x86-64 assembly without C runtime startup files (`crt1.o`) using `gcc`:
+Assemble and link raw x86-64 assembly without C runtime startup files (`crt1.o`):
 
 ```bash
 gcc -g -nostdlib -static -masm=intel program.s -o program
 ```
 
-Inside **GDB**, use machine-level commands to single-step instructions and inspect registers and memory:
-
 | GDB Command | Action |
 | :--- | :--- |
 | `starti` | Starts the program and pauses on the very first instruction (`_start`). |
-| `layout asm` / `layout regs` | Opens a split terminal UI displaying live assembly disassembly and register values. |
-| `si` / `ni` | **Step Instruction** (steps into `call`) / **Next Instruction** (steps over `call`). |
-| `b *0x401000` / `b *label` | Sets a hardware execution breakpoint at a specific memory address or label. |
-| `info registers` (`i r`) | Prints the current hexadecimal values of all general-purpose registers and `rflags`. |
+| `layout asm` / `layout regs` | Opens a split terminal UI displaying live disassembly and register values. |
+| `si` / `ni` | **Step Instruction** (into `call`) / **Next Instruction** (over `call`). |
+| `b *0x401000` / `b *label` | Sets a breakpoint at a specific memory address or label. |
+| `info registers` (`i r`) | Prints hexadecimal values of all general-purpose registers and `rflags`. |
 | `x/8gx $rsp` | Examines **8** **g**iant words (8 bytes each) in he**x** starting at `$rsp`. |
 | `x/32bx $rsi` | Examines **32** individual **b**ytes in he**x** starting at `$rsi`. |
-| `x/s $rdi` | Prints a null-terminated ASCII **s**tring stored at the address in `$rdi`. |
+| `x/s $rdi` | Prints a null-terminated ASCII **s**tring at `$rdi`. |
 
 ---
 
 ## 13. POSIX Sockets & Multi-Process HTTP Server
 
-Network communication on Linux uses the **BSD/POSIX socket API**, exposing TCP/IP connections as standard file descriptors that work with `read`, `write`, and `close`.
+Linux exposes TCP/IP connections via the **BSD/POSIX socket API** as standard file descriptors (`read`, `write`, `close`).
 
 ### Server Socket Lifecycle
-1. **`socket(AF_INET=2, SOCK_STREAM=1, 0)` (`rax = 41`):** Allocates a kernel TCP/IPv4 socket and returns its file descriptor (`server_fd`).
-2. **`bind(server_fd, &sockaddr_in, 16)` (`rax = 49`):** Associates the socket with a local IPv4 address and TCP port described by a 16-byte `sockaddr_in` structure:
+1. **`socket(AF_INET=2, SOCK_STREAM=1, 0)` (`rax = 41`):** Allocates a TCP/IPv4 socket (`server_fd`).
+2. **`bind(server_fd, &sockaddr_in, 16)` (`rax = 49`):** Binds to a local IPv4 address and TCP port using a 16-byte `sockaddr_in`:
    * Bytes `0..1`: `sin_family` = `0x0002` (`AF_INET`, little-endian)
-   * Bytes `2..3`: `sin_port` = `0x5000` (Port `80` in **big-endian network byte order**, since `80` = `0x0050`)
-   * Bytes `4..7`: `sin_addr` = `0x00000000` (`0.0.0.0` / `INADDR_ANY`, bind all interfaces)
-   * Bytes `8..15`: `sin_zero` = `0` (8 bytes of zero padding)
-3. **`listen(server_fd, backlog)` (`rax = 50`):** Marks the socket as passive so the kernel queues incoming TCP handshake connections.
-4. **`accept(server_fd, NULL, NULL)` (`rax = 43`):** Blocks until a client connects, completes the TCP three-way handshake, and returns a new **`client_fd`** dedicated to that specific connection.
-5. **`fork()` (`rax = 57`):** Spawns a child process to parse and serve the client's HTTP request concurrently while the parent closes its copy of `client_fd` and loops back to `accept` the next client.
+   * Bytes `2..3`: `sin_port` = `0x5000` (Port `80` in **big-endian network byte order**, `0x0050` swapped)
+   * Bytes `4..7`: `sin_addr` = `0x00000000` (`0.0.0.0` / `INADDR_ANY`)
+   * Bytes `8..15`: `sin_zero` = `0` (8 bytes of padding)
+3. **`listen(server_fd, backlog)` (`rax = 50`):** Marks the socket passive to queue incoming connections.
+4. **`accept(server_fd, NULL, NULL)` (`rax = 43`):** Blocks until a client connects and returns a dedicated **`client_fd`**.
+5. **`fork()` (`rax = 57`):** Spawns a child to serve the client while the parent closes its copy of `client_fd` and loops back to `accept`.
 
 ### Complete Concurrent HTTP `GET` & `POST` Web Server
 
