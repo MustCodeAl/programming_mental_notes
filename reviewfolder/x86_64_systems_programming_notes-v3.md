@@ -10,22 +10,22 @@ x86-64 provides **16 general-purpose 64-bit registers**, plus `rip` (next instru
 
 ### Register Names & Roles
 
-| Register | Stands For | General Role | Syscall Role |
+| Register | Stands&nbsp;For | General Role | Syscall Role |
 | :--- | :--- | :--- | :--- |
-| **`rax`** | **R**egister **A**ccumulator | Primary workspace for math and logic; holds a function's **return value** and acts as the lower 64 bits (and quotient) in `mul`/`div`. | Tells the kernel **which syscall to run** (`0`=`read`, `1`=`write`, `60`=`exit`), then holds the **result** (bytes transferred, new `fd`, or negative error code). |
-| **`rdi`** | **R**egister **D**estination **I**ndex | Passes the **1st argument** to a function; in hardware string/memory instructions (`rep movsb`/`stosb`), points to the **destination buffer** being written to. | **1st arg:** identifies **what to act on**—the file/socket descriptor (`fd`) for `read`/`write`/`close`, the file path string for `open`, or the exit code for `exit`. |
-| **`rsi`** | **R**egister **S**ource **I**ndex | Passes the **2nd argument** to a function; in hardware string/memory instructions (`rep movsb`), points to the **source buffer** being copied from. | **2nd arg:** provides the **data or options**—the memory buffer (`buf`) to read into or write from, access `flags` for `open`, or address struct (`sockaddr`) for `bind`. |
-| **`rdx`** | **R**egister **D**ata | Passes the **3rd argument** to a function; holds the **upper 64 bits** (and remainder) in 128-bit `mul`/`div`, and serves as a 2nd return register for large structs. | **3rd arg:** sets the **size or permissions**—how many bytes to `read`/`write`, file permission bits (`mode`) when creating a file with `open`, or struct size (`addrlen`) for `bind`. |
-| **`rcx`** | **R**egister **C**ounter | Passes the **4th argument** to a function; tracks **iteration/byte counts** for `loop` and `rep` instructions, and holds variable bit-shift amounts (`cl`). | **Overwritten by the CPU**—hardware automatically saves the return address (`rip`) here when `syscall` runs, so it cannot pass syscall arguments. |
-| **`rbx`** | **R**egister **B**ase | General-purpose **callee-saved** register—functions must preserve it, making it ideal for long-lived values (like loop totals or a base divisor) across `call`s. | **Preserved by the kernel**—safe for holding values you need after the syscall finishes (such as total bytes read). |
-| **`rsp`** | **R**egister **S**tack **P**ointer | Always points to the **current top of the stack**; automatically adjusted by `push`, `pop`, `call`, and `ret`, and subtracted to allocate local stack buffers. | **Preserved by the kernel**—commonly used to allocate temporary buffers or strings on the stack and pass their address in `rdi`/`rsi`. |
-| **`rbp`** | **R**egister **B**ase **P**ointer | Stays fixed at the start of the current function's stack space so local variables keep the same offset (like `[rbp - 8]`) even while `rsp` moves up and down (**callee-saved**). | **Preserved by the kernel**—keeps your local stack frame intact across syscalls. |
-| **`r8` – `r9`** | **R**egisters **8** – **9** | Pass the **5th & 6th arguments** to a function; otherwise used as temporary caller-saved scratch registers for intermediate calculations or pointers. | **5th & 6th args** for syscalls that need extra parameters (e.g., passing the backing `fd` and byte `offset` to `mmap`). |
-| **`r10`** | **R**egister **10** | Temporary **caller-saved** scratch register for intermediate values, pointers, or counters that don't need to survive a function call. | **4th arg** (used instead of `rcx` because `syscall` clobbers `rcx`)—passes extra options like mapping `flags` in `mmap` or `rusage` in `wait4`. |
-| **`r11`** | **R**egister **11** | Temporary **caller-saved** scratch register for short-lived math or pointer work between calls. | **Overwritten by the CPU**—hardware automatically saves `rflags` here when `syscall` runs. |
-| **`r12` – `r15`** | **R**egisters **12** – **15** | General-purpose **callee-saved** registers—guaranteed to survive function calls, making them the go-to storage for persistent pointers, handles, or state. | **Preserved by the kernel**—ideal for keeping long-lived handles like `server_fd`, `client_fd`, and buffer pointers safe across multiple syscalls. |
-| **`rip`** | **R**egister **I**nstruction **P**ointer | Points to the **next machine instruction** to execute; also used as a base for `rip`-relative addressing so PIE binaries can find globals under ASLR. | **Saved into `rcx`** when entering kernel mode, then restored by `sysret` so execution resumes right after `syscall`. |
-| **`rflags`** | **R**egister **Flags** | Stores individual **status bits** (`ZF`, `SF`, `CF`, `OF`) updated by `cmp`, `test`, and arithmetic so conditional jumps (`je`, `jg`, `jb`) know whether to branch. | **Saved into `r11`** when entering kernel mode, then restored by `sysret` on return. |
+| **`rax`** | **R**egister&nbsp;**A**ccumulator | Primary workspace for math and logic; holds a function's **return value** and acts as the lower 64 bits (and quotient) in `mul`/`div` (**caller-saved**). | Tells the kernel **which syscall to run** (`0`=`read`, `1`=`write`, `60`=`exit`), then holds the **result** (bytes transferred, new `fd`, or negative error code). |
+| **`rdi`** | **R**egister&nbsp;**D**estination&nbsp;**I**ndex | Passes the **1st argument** to a function; in hardware string/memory instructions (`rep movsb`/`stosb`), points to the **destination buffer** being written to (**caller-saved**). | **1st arg:** identifies **what to act on**—the file/socket descriptor (`fd`) for `read`/`write`/`close`, the file path string for `open`, or the exit code for `exit`. |
+| **`rsi`** | **R**egister&nbsp;**S**ource&nbsp;**I**ndex | Passes the **2nd argument** to a function; in hardware string/memory instructions (`rep movsb`), points to the **source buffer** being copied from (**caller-saved**). | **2nd arg:** provides the **data or options**—the memory buffer (`buf`) to read into or write from, access `flags` for `open`, or address struct (`sockaddr`) for `bind`. |
+| **`rdx`** | **R**egister&nbsp;**D**ata | Passes the **3rd argument** to a function; holds the **upper 64 bits** (and remainder) in 128-bit `mul`/`div`, and serves as a 2nd return register for large structs (**caller-saved**). | **3rd arg:** sets the **size or permissions**—how many bytes to `read`/`write`, file permission bits (`mode`) when creating a file with `open`, or struct size (`addrlen`) for `bind`. |
+| **`rcx`** | **R**egister&nbsp;**C**ounter | Passes the **4th argument** to a function; tracks **iteration/byte counts** for `loop` and `rep` instructions, and holds variable bit-shift amounts (`cl`) (**caller-saved**). | **Overwritten by the CPU**—hardware automatically saves the return address (`rip`) here when `syscall` runs, so it cannot pass syscall arguments. |
+| **`rbx`** | **R**egister&nbsp;**B**ase | General-purpose **callee-saved** register—functions must preserve it, making it ideal for long-lived values (like loop totals or a base divisor) across `call`s. | **Preserved by the kernel**—safe for holding values you need after the syscall finishes (such as total bytes read). |
+| **`rsp`** | **R**egister&nbsp;**S**tack&nbsp;**P**ointer | Always points to the **current top of the stack**; automatically adjusted by `push`, `pop`, `call`, and `ret`, and subtracted to allocate local stack buffers (**callee-saved**). | **Preserved by the kernel**—commonly used to allocate temporary buffers or strings on the stack and pass their address in `rdi`/`rsi`. |
+| **`rbp`** | **R**egister&nbsp;**B**ase&nbsp;**P**ointer | Stays fixed at the start of the current function's stack space so local variables keep the same offset (like `[rbp - 8]`) even while `rsp` moves up and down (**callee-saved**). | **Preserved by the kernel**—keeps your local stack frame intact across syscalls. |
+| **`r8`&nbsp;–&nbsp;`r9`** | **R**egisters&nbsp;**8**&nbsp;–&nbsp;**9** | Pass the **5th & 6th arguments** to a function; otherwise used as temporary **caller-saved** scratch registers for intermediate calculations or pointers. | **5th & 6th args** for syscalls that need extra parameters (e.g., passing the backing `fd` and byte `offset` to `mmap`). |
+| **`r10`** | **R**egister&nbsp;**10** | Temporary **caller-saved** scratch register for intermediate values, pointers, or counters that don't need to survive a function call. | **4th arg** (used instead of `rcx` because `syscall` clobbers `rcx`)—passes extra options like mapping `flags` in `mmap` or `rusage` in `wait4`. |
+| **`r11`** | **R**egister&nbsp;**11** | Temporary **caller-saved** scratch register for short-lived math or pointer work between calls. | **Overwritten by the CPU**—hardware automatically saves `rflags` here when `syscall` runs. |
+| **`r12`&nbsp;–&nbsp;`r15`** | **R**egisters&nbsp;**12**&nbsp;–&nbsp;**15** | General-purpose **callee-saved** registers—guaranteed to survive function calls, making them the go-to storage for persistent pointers, handles, or state. | **Preserved by the kernel**—ideal for keeping long-lived handles like `server_fd`, `client_fd`, and buffer pointers safe across multiple syscalls. |
+| **`rip`** | **R**egister&nbsp;**I**nstruction&nbsp;**P**ointer | Points to the **next machine instruction** to execute; also used as a base for `rip`-relative addressing so PIE binaries can find globals under ASLR. | **Saved into `rcx`** when entering kernel mode, then restored by `sysret` so execution resumes right after `syscall`. |
+| **`rflags`** | **R**egister&nbsp;**Flags** | Stores individual **status bits** (`ZF`, `SF`, `CF`, `OF`) updated by `cmp`, `test`, and arithmetic so conditional jumps (`je`, `jg`, `jb`) know whether to branch. | **Saved into `r11`** when entering kernel mode, then restored by `sysret` on return. |
 
 **Caller-saved vs. Callee-saved:**
 * **Caller-saved (`rax`, `rdi`, `rsi`, `rdx`, `rcx`, `r8`–`r11`):** A called function can freely overwrite these. If you need a value after `call`, `push` it before and `pop` it after.
@@ -37,6 +37,31 @@ x86-64 provides **16 general-purpose 64-bit registers**, plus `rip` (next instru
 
 ### Sub-Register Bit Slicing
 For backward compatibility with 32-bit, 16-bit, and 8-bit code, you can read or write smaller portions ("slices") of any 64-bit register directly:
+
+```mermaid
+flowchart LR
+    subgraph RAX ["rax (64-bit QWORD: bits 63..0)"]
+        direction LR
+        U32["Upper 32 bits<br/>(bits 63..32)<br/><i>Zeroed on 32-bit write</i>"]
+        subgraph EAX ["eax (32-bit DWORD: bits 31..0)"]
+            direction LR
+            U16["Bits 31..16"]
+            subgraph AX ["ax (16-bit WORD: bits 15..0)"]
+                direction LR
+                AH["ah<br/>(bits 15..8)"]
+                AL["al<br/>(bits 7..0)"]
+            end
+        end
+    end
+
+    style RAX fill:#1e293b,stroke:#64748b,color:#f8fafc
+    style U32 fill:#334155,stroke:#94a3b8,color:#e2e8f0
+    style EAX fill:#1d4ed8,stroke:#60a5fa,color:#ffffff
+    style U16 fill:#2563eb,stroke:#93c5fd,color:#ffffff
+    style AX fill:#047857,stroke:#34d399,color:#ffffff
+    style AH fill:#d97706,stroke:#fbbf24,color:#ffffff
+    style AL fill:#b91c1c,stroke:#f87171,color:#ffffff
+```
 
 | 64-bit (`QWORD`) | Lower 32-bit (`DWORD`) | Lower 16-bit (`WORD`) | Lower 8-bit (`BYTE`) |
 | :--- | :--- | :--- | :--- |
@@ -71,6 +96,38 @@ Linux programs never access physical RAM directly. The kernel and the CPU's **Me
 
 ### Process Memory Segments & ELF Sections
 When the kernel loads an **ELF (Executable and Linkable Format)** binary, it maps distinct sections with specific permissions:
+
+```mermaid
+flowchart TB
+    HI["High Addresses (0x00007fffffffffff)"]
+    STACK["Stack (RW-)<br/>Call frames & locals — grows DOWN ↓"]
+    GAP["Unmapped Space / mmap() regions"]
+    HEAP["Heap (RW-)<br/>malloc / brk — grows UP ↑"]
+    BSS[".bss (RW-)<br/>Uninitialized globals (zero-filled)"]
+    DATA[".data (RW-)<br/>Initialized globals"]
+    RODATA[".rodata (R--)<br/>String literals & constants"]
+    TEXT[".text (R-X)<br/>Executable machine code"]
+    NULL["Unmapped NULL Guard (< 0x10000)"]
+
+    HI --- STACK
+    STACK --> GAP
+    HEAP --> GAP
+    HEAP --- BSS
+    BSS --- DATA
+    DATA --- RODATA
+    RODATA --- TEXT
+    TEXT --- NULL
+
+    style HI fill:#0f172a,stroke:#475569,color:#cbd5e1
+    style STACK fill:#b91c1c,stroke:#f87171,color:#ffffff
+    style GAP fill:#1e293b,stroke:#64748b,stroke-dasharray: 5 5,color:#94a3b8
+    style HEAP fill:#d97706,stroke:#fbbf24,color:#ffffff
+    style BSS fill:#047857,stroke:#34d399,color:#ffffff
+    style DATA fill:#0f766e,stroke:#2dd4bf,color:#ffffff
+    style RODATA fill:#6d28d9,stroke:#a78bfa,color:#ffffff
+    style TEXT fill:#1d4ed8,stroke:#60a5fa,color:#ffffff
+    style NULL fill:#334155,stroke:#64748b,color:#cbd5e1
+```
 
 | Segment / Section | Permissions | Contents & Purpose |
 | :--- | :--- | :--- |
@@ -166,9 +223,76 @@ Lower Addresses (stack grows this way)
 
 ---
 
-## 4. Bitwise Operations, Bit Tricks & Integer Arithmetic
+## 4. Number Bases, Bitwise Operations & Integer Arithmetic
 
-At the hardware level, all integers, characters, addresses, and flags are binary bit patterns. Bitwise instructions operate on individual bits directly without carries between columns.
+At the hardware level, all integers, characters, addresses, and flags are binary bit patterns.
+
+### Number Bases: Binary, Hexadecimal & Decimal
+* **Binary (Base 2, `0b`):** Digits `0`–`1`; place values are powers of 2 (`1, 2, 4, 8, 16, 32, 64, 128...`).
+* **Hexadecimal (Base 16, `0x`):** Digits `0`–`9` and `A`–`F` (`10`–`15`); place values are powers of 16 (`1, 16, 256, 4096...`). Each hex digit maps cleanly to **4 binary bits (1 nibble)**, so 2 hex digits = 1 byte.
+
+| Hex | Dec | Binary | Hex | Dec | Binary |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `0` | 0 | `0000` | `8` | 8 | `1000` |
+| `1` | 1 | `0001` | `9` | 9 | `1001` |
+| `2` | 2 | `0010` | `A` | 10 | `1010` |
+| `3` | 3 | `0011` | `B` | 11 | `1011` |
+| `4` | 4 | `0100` | `C` | 12 | `1100` |
+| `5` | 5 | `0101` | `D` | 13 | `1101` |
+| `6` | 6 | `0110` | `E` | 14 | `1110` |
+| `7` | 7 | `0111` | `F` | 15 | `1111` |
+
+**Converting Between Bases by Hand:**
+* **Binary ↔ Hex:** Group binary into 4-bit chunks from the right and swap each chunk with its hex digit (e.g., `1101 0110` → `D` `6` → `0xD6`). Going hex → binary is the exact reverse.
+* **Binary or Hex → Decimal:** Multiply each digit by its place value and sum:
+  * `0b10110` = $16 + 0 + 4 + 2 + 0 = 22$
+  * `0x2F` = $(2 \times 16) + 15 = 47$
+* **Decimal → Binary or Hex (Repeated Division):** Divide repeatedly by the target base (`2` or `16`), record the **remainders**, and read them **bottom-to-top**:
+  ```text
+  Decimal 214 -> Hex:
+    214 / 16 = 13 remainder 6
+     13 / 16 =  0 remainder 13 (D)
+  Read bottom-to-top -> 0xD6
+  ```
+
+### Binary & Hex Arithmetic by Hand
+Addition and subtraction work identically to base-10, except you **carry/borrow the base** (`2` in binary, `16` in hex):
+
+* **Binary Addition:** `0+0=0`, `0+1=1`, `1+1=10` (write `0`, carry `1`), `1+1+1=11` (write `1`, carry `1`).
+* **Hex Addition:** Add digits in decimal; if the sum $\ge 16$, subtract `16` and carry `1` to the next column:
+  ```text
+      1  (carry)
+    0x2B     (B = 11)
+  + 0x18     (11 + 8 = 19 -> 19 - 16 = 3, carry 1)
+  ------
+    0x43     (2 + 1 + 1 = 4)
+  ```
+* **Hex Subtraction:** If the top digit is smaller, borrow `1` from the left column—which adds **`16`** to the current column:
+  ```text
+    0x43     (borrow 1 from 4 -> 3; 3 + 16 = 19)
+  - 0x18     (19 - 8 = 11 = B; 3 - 1 = 2)
+  ------
+    0x2B
+  ```
+
+### Signed vs. Unsigned & Two's Complement (By Hand)
+Hardware doesn't tag a register as "signed" or "unsigned"—the **exact same bit pattern** is interpreted differently depending on the instruction (e.g., `jb` vs. `jl`, `div` vs. `idiv`). Negative integers use **Two's Complement**, where the **most significant bit (MSB)** is the sign bit (`0` = positive, `1` = negative) with weight $-2^{N-1}$:
+
+* **8-bit range:** Unsigned `0` to `255` (`0x00`–`0xFF`) | Signed `-128` to `+127` (`0x80`–`0x7F`).
+* **Negate a number (Positive ↔ Negative) by hand — "Flip & Add 1":**
+  1. Write the positive number in binary (padded to the bit width, e.g., 8 bits).
+  2. **Invert all bits** (`0` ↔ `1`, one's complement).
+  3. **Add `1`**.
+  ```text
+  Find -5 in 8-bit two's complement:
+    +5        = 0000 0101  (0x05)
+    Flip bits = 1111 1010  (0xFA)
+    Add 1     = 1111 1011  (0xFB = -5 signed, or 251 unsigned)
+  ```
+* **Fast Signed ↔ Unsigned Conversion (for $N$-bit values):**
+  * If MSB is `0`, signed and unsigned are **identical**.
+  * If MSB is `1`: $\text{signed} = \text{unsigned} - 2^N$ and $\text{unsigned} = \text{signed} + 2^N$.
+  * Example (8-bit, $2^8 = 256$): `0xFF` = `255` unsigned → $255 - 256 = -1$ signed. `0x80` = `128` unsigned → $128 - 256 = -128$ signed.
 
 ### Common Bit Tricks & Idioms
 
@@ -240,10 +364,32 @@ The CPU enforces two hardware privilege levels:
 A **system call (syscall)** is the controlled interface allowing Ring 3 code to ask the Ring 0 kernel to perform a privileged operation (opening files, reading sockets, spawning processes, exiting).
 
 ### How `syscall` Works at the Hardware Level
-1. Load the **syscall number** into `rax` and up to six arguments into **`rdi`, `rsi`, `rdx`, `r10`, `r8`, `r9`**.
-2. Execute **`syscall`**.
-3. The CPU saves `rip` into `rcx`, saves `rflags` into `r11`, switches Ring 3 → Ring 0, and jumps to the kernel dispatcher.
-4. The kernel executes the request, puts the result (or negative error code like `-ENOENT`) in `rax`, and runs `sysret` to resume user space.
+
+```mermaid
+flowchart LR
+    subgraph RING3 ["User Mode (Ring 3)"]
+        PREP["1. Load Registers<br/>rax = syscall #<br/>rdi, rsi, rdx, r10, r8, r9 = args"]
+        RET["4. Resume User Code<br/>rax = return value / -errno"]
+    end
+
+    subgraph CPU ["CPU Hardware"]
+        TRAP["2. syscall<br/>rcx ← rip<br/>r11 ← rflags<br/>Ring 3 → Ring 0"]
+    end
+
+    subgraph RING0 ["Kernel Mode (Ring 0)"]
+        KERN["3. Linux Kernel<br/>Validates args & runs operation<br/>sysret (Ring 0 → Ring 3)"]
+    end
+
+    PREP --> TRAP --> KERN --> RET
+
+    style RING3 fill:#1e3a8a,stroke:#60a5fa,color:#ffffff
+    style PREP fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
+    style RET fill:#047857,stroke:#34d399,color:#ffffff
+    style CPU fill:#78350f,stroke:#fbbf24,color:#ffffff
+    style TRAP fill:#d97706,stroke:#fcd34d,color:#ffffff
+    style RING0 fill:#7f1d1d,stroke:#f87171,color:#ffffff
+    style KERN fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+```
 
 *(Because `syscall` overwrites `rcx` and `r11` in hardware, Linux syscalls use `r10` instead of `rcx` for the 4th argument.)*
 
@@ -384,7 +530,24 @@ Linux on x86-64 enforces the **System V AMD64 ABI** so C code, libraries, and as
 * **Callee-Saved (Non-Volatile):** `rbx`, `rbp`, `rsp`, `r12`–`r15`. Callee must save in its prologue and restore before `ret`.
 * **16-Byte Stack Alignment:** Right before `call`, `rsp % 16 == 0`. Because `call` pushes an 8-byte return address, `rsp % 16 == 8` on entry; `push rbp` restores 16-byte alignment.
 
-### Standard Stack Frame Prologue & Epilogue
+### Standard Stack Frame Layout & Prologue/Epilogue
+
+```mermaid
+flowchart TB
+    CALLER["Caller's Stack Frame<br/>(Higher Addresses)"]
+    RETADDR["Return Address (8 bytes)<br/><i>Pushed by call</i> — [rbp + 8]"]
+    OLDRBP["Saved rbp (8 bytes)<br/><i>Pushed by prologue</i> ← <b>rbp</b>"]
+    SAVED["Saved Callee-Saved Regs<br/>e.g., rbx — [rbp - 8]"]
+    LOCALS["Local Variables & Buffers<br/>[rbp - 16], [rbp - 24] ... ← <b>rsp</b>"]
+
+    CALLER --- RETADDR --- OLDRBP --- SAVED --- LOCALS
+
+    style CALLER fill:#334155,stroke:#94a3b8,color:#e2e8f0
+    style RETADDR fill:#b91c1c,stroke:#f87171,color:#ffffff
+    style OLDRBP fill:#d97706,stroke:#fbbf24,color:#ffffff
+    style SAVED fill:#6d28d9,stroke:#a78bfa,color:#ffffff
+    style LOCALS fill:#047857,stroke:#34d399,color:#ffffff
+```
 
 ```asm
 subroutine:
@@ -403,11 +566,26 @@ subroutine:
 
 ---
 
-## 11. Text Encoding & Integer Serialization (`atoi` / `itoa`)
+## 11. Text Encoding (ASCII & Unicode/UTF-8) & Integer Serialization
 
-Computers store text as **ASCII** byte codes:
+### ASCII
+ASCII maps 128 characters to 7-bit values (`0x00`–`0x7F`, stored in 1 byte):
 * Digits `'0'`–`'9'` are **`0x30` (48)** through **`0x39` (57)**—subtract `'0'` to parse a digit, add `'0'` to format one.
-* Uppercase `'A'`–`'Z'` (`0x41`–`0x5a`) and lowercase `'a'`–`'z'` (`0x61`–`0x7a`) differ only by bit 5 (`0x20`; see Section 4 for case-conversion bit tricks).
+* Uppercase `'A'`–`'Z'` (`0x41`–`0x5A`) and lowercase `'a'`–`'z'` (`0x61`–`0x7A`) differ only by bit 5 (`0x20`; see Section 4 for case-conversion bit tricks).
+
+### Unicode & UTF-8
+**Unicode** assigns a unique number called a **code point** (`U+0000` through `U+10FFFF`) to every character across all writing systems and emoji. **UTF-8** is the variable-width byte encoding used on Linux and the web to store those code points:
+
+| Byte Length | Code Point Range | Bit Pattern | Example |
+| :--- | :--- | :--- | :--- |
+| **1 byte** | `U+0000`–`U+007F` | `0xxxxxxx` | `'A'` (`U+0041`) → `41` *(identical to ASCII)* |
+| **2 bytes** | `U+0080`–`U+07FF` | `110xxxxx 10xxxxxx` | `'é'` (`U+00E9`) → `C3 A9` |
+| **3 bytes** | `U+0800`–`U+FFFF` | `1110xxxx 10xxxxxx 10xxxxxx` | `'€'` (`U+20AC`) → `E2 82 AC` |
+| **4 bytes** | `U+10000`–`U+10FFFF` | `11110xxx 10xxxxxx 10xxxxxx 10xxxxxx` | `'😀'` (`U+1F600`) → `F0 9F 98 80` |
+
+* **ASCII-compatible:** Any valid ASCII string is already valid UTF-8 (leading bit is `0`).
+* **Self-synchronizing:** Multi-byte characters start with `110`, `1110`, or `11110` (telling you the total byte length), and all continuation bytes start with `10`—so a null byte (`0x00`) never appears inside a multi-byte character (C strings and `strlen` don't break).
+* **Bytes ≠ Characters:** In assembly/C, `strlen` and `write` count **bytes**, not visual characters (`"😀"` is 1 character but **4 bytes**).
 
 ### Complete `atoi` & `itoa` Assembly Implementation
 
@@ -529,6 +707,32 @@ gcc -g -nostdlib -static -masm=intel program.s -o program
 Linux exposes TCP/IP connections via the **BSD/POSIX socket API** as standard file descriptors (`read`, `write`, `close`).
 
 ### Server Socket Lifecycle
+
+```mermaid
+flowchart TD
+    SOCK["socket() — rax=41<br/>Create server_fd"]
+    BIND["bind() — rax=49<br/>Attach 0.0.0.0:80"]
+    LISTEN["listen() — rax=50<br/>Queue connections"]
+    ACCEPT["accept() — rax=43<br/>Returns client_fd"]
+    FORK{"fork() — rax=57"}
+    PARENT["Parent (rax > 0)<br/>close(client_fd)"]
+    CHILD["Child (rax == 0)<br/>close(server_fd)<br/>read() → GET/POST → write()"]
+    EXIT["close(client_fd)<br/>exit(0) — rax=60"]
+
+    SOCK --> BIND --> LISTEN --> ACCEPT --> FORK
+    FORK -->|Parent| PARENT --> ACCEPT
+    FORK -->|Child| CHILD --> EXIT
+
+    style SOCK fill:#1d4ed8,stroke:#60a5fa,color:#ffffff
+    style BIND fill:#1d4ed8,stroke:#60a5fa,color:#ffffff
+    style LISTEN fill:#1d4ed8,stroke:#60a5fa,color:#ffffff
+    style ACCEPT fill:#6d28d9,stroke:#a78bfa,color:#ffffff
+    style FORK fill:#d97706,stroke:#fbbf24,color:#ffffff
+    style PARENT fill:#0f766e,stroke:#2dd4bf,color:#ffffff
+    style CHILD fill:#047857,stroke:#34d399,color:#ffffff
+    style EXIT fill:#b91c1c,stroke:#f87171,color:#ffffff
+```
+
 1. **`socket(AF_INET=2, SOCK_STREAM=1, 0)` (`rax = 41`):** Allocates a TCP/IPv4 socket (`server_fd`).
 2. **`bind(server_fd, &sockaddr_in, 16)` (`rax = 49`):** Binds to a local IPv4 address and TCP port using a 16-byte `sockaddr_in`:
    * Bytes `0..1`: `sin_family` = `0x0002` (`AF_INET`, little-endian)
