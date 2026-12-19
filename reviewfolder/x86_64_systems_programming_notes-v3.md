@@ -206,6 +206,25 @@ smaller addresses                                      larger addresses
 * `[rsp+8]` reads a **larger** address (older data).
 * `[rsp-8]` reads a **smaller** address (below the current top of the stack).
 
+### Stale Stack Data (Old Callee Frames)
+When a function returns, `ret` only pops the return address and increments `rsp`—**it does not erase the memory** that the callee used for its local variables. That old stack frame still sits at **lower addresses** (negative offsets from your current `rsp`, to the left on the number line) until another `call`, `push`, or stack write overwrites it.
+
+* **Loading a stale value (`mov`):** Reads the 8-byte value stored at that negative offset into a register:
+  ```asm
+  call rdi                         # Callee writes data to its stack frame and returns
+  mov rax, QWORD PTR [rsp - 0x40]  # Load 8 stale bytes from the old frame as a value
+  ```
+* **Passing a stale buffer address (`lea`):** Syscalls like `write` need the **memory address** of the first byte in `rsi`, not the bytes themselves—use `lea` instead of `mov`:
+  ```asm
+  call rdi                         # Callee writes a buffer into its frame and returns
+  lea rsi, [rsp - 0x40]            # Compute address of the stale buffer (no memory read)
+  mov rdi, 1                       # stdout
+  mov rdx, 64                      # byte length
+  mov rax, 1                       # SYS_write
+  syscall
+  ```
+* **Don't clobber it first:** Any `push` or `call` you execute *before* reading the stale data will move `rsp` left and overwrite the old frame.
+
 ### Initial Process Stack Layout (`execve`)
 Before jumping to `_start`, the kernel places program launch data at the initial `rsp` and higher addresses:
 
@@ -699,6 +718,26 @@ gcc -g -nostdlib -static -masm=intel program.s -o program
 | `x/8gx $rsp` | Examines **8** **g**iant words (8 bytes each) in he**x** starting at `$rsp`. |
 | `x/32bx $rsi` | Examines **32** individual **b**ytes in he**x** starting at `$rsi`. |
 | `x/s $rdi` | Prints a null-terminated ASCII **s**tring at `$rdi`. |
+
+### Building & Debugging a Shared Library (`.so`)
+Instead of a standalone executable with `_start`, you can assemble a reusable function (e.g., `solve`) into a **shared library (`.so`)** that another program loads at runtime:
+
+1. **Export the symbol & use `ret`:** Declare the function `.global` and return to the caller with `ret` (do **not** call `sys_exit`, or you'll terminate the host process):
+   ```asm
+   .intel_syntax noprefix
+   .global solve
+
+   .section .text
+   solve:
+       # Function body (e.g., write to stdout with SYS_write)
+       ret
+   ```
+2. **Assemble and link as a shared object:**
+   ```bash
+   as -o solve.o solve.s
+   ld -shared -o solve.so solve.o
+   ```
+3. **Debugging a `.so` in GDB:** Because the library isn't loaded until the host program calls `dlopen`, set a **pending breakpoint** on your function name before running (`b solve`, answer `y` when GDB asks to make it pending), then `run`—GDB will pause as soon as the host program calls into `solve`.
 
 ---
 
