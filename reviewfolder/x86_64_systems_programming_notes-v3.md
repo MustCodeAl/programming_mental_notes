@@ -219,8 +219,8 @@ In Intel syntax, square brackets `[...]` **dereference** a memory address (like 
 
     .section .text
     _start:
-        lea rdi, [rip + path]  # Assembler encodes delta from next rip to `path`
         xor rsi, rsi           # O_RDONLY = 0
+        lea rdi, [rip + path]  # Assembler encodes delta from next rip to `path`
         mov rax, 2             # SYS_open
         syscall
     ```
@@ -295,9 +295,9 @@ When a callee returns, `ret` only pops the return address and increments `rsp`â€
 * **Passing a stale buffer address (`lea`):** Syscalls like `write` need the **memory address** of the first byte in `rsi`, not the bytes themselvesâ€”use `lea` instead of `mov`:
   ```asm
   call helper                      # Callee writes a buffer into its frame and returns
+  mov rdx, 64                      # byte length
   lea rsi, [rsp - 0x40]            # Compute address of the stale buffer (no memory read)
   mov rdi, 1                       # stdout
-  mov rdx, 64                      # byte length
   mov rax, 1                       # SYS_write
   syscall
   ```
@@ -906,8 +906,8 @@ _start:
     mov rdi, rsp
     call atoi                         # Parse "-337" -> rax = -337
 
-    mov rdi, rax
     lea rsi, [rsp+8]
+    mov rdi, rax
     call itoa                         # Format -337 -> "-337\0" at [rsp+8], rax = 4
 
     mov rdx, rax                      # Byte count returned by itoa
@@ -1100,9 +1100,9 @@ http_ok:
 .section .text
 _start:
     # 1. Create an IPv4 TCP socket: socket(AF_INET=2, SOCK_STREAM=1, protocol=0)
-    mov rdi, 2
-    mov rsi, 1
     xor rdx, rdx
+    mov rsi, 1
+    mov rdi, 2
     mov rax, 41                     # SYS_socket
     syscall
     mov r12, rax                    # Save listening server_fd in callee-saved r12
@@ -1115,24 +1115,24 @@ _start:
     sub rsp, 8                      # Advance rsp to start of 16-byte sockaddr_in
 
     # 3. Bind socket to port 80: bind(server_fd, &sockaddr_in, 16)
-    mov rdi, r12
-    mov rsi, rsp
     mov rdx, 16
+    mov rsi, rsp
+    mov rdi, r12
     mov rax, 49                     # SYS_bind
     syscall
     add rsp, 16                     # Reclaim sockaddr_in stack space
 
     # 4. Mark socket as passive listener: listen(server_fd, backlog=0)
-    mov rdi, r12
     xor rsi, rsi
+    mov rdi, r12
     mov rax, 50                     # SYS_listen
     syscall
 
 accept_loop:
     # 5. Block until an incoming client connects: accept(server_fd, NULL, NULL)
-    mov rdi, r12
-    xor rsi, rsi
     xor rdx, rdx
+    xor rsi, rsi
+    mov rdi, r12
     mov rax, 43                     # SYS_accept
     syscall
     mov r13, rax                    # Save connected client_fd in callee-saved r13
@@ -1161,9 +1161,9 @@ handle_client:
     lea r15, [rsp + 1024]           # r15 = file_buf
 
     # Read raw HTTP request bytes from client socket
-    mov rdi, r13
-    mov rsi, r14
     mov rdx, 1024
+    mov rsi, r14
+    mov rdi, r13
     xor rax, rax                    # SYS_read (0)
     syscall
     mov rbx, rax                    # rbx = total request bytes read
@@ -1200,16 +1200,16 @@ do_post:
     sub r9, r8                      # r9 = byte length of POST body
 
     # Open/create destination file: open(filepath, O_WRONLY|O_CREAT (0x41), 0777 (0x1ff))
-    mov rsi, 0x41
     mov rdx, 0x1ff
+    mov rsi, 0x41
     mov rax, 2                      # SYS_open
     syscall
     mov r10, rax                    # r10 = target file_fd
 
     # Write POST payload bytes to disk
-    mov rdi, r10
-    mov rsi, r8
     mov rdx, r9
+    mov rsi, r8
+    mov rdi, r10
     mov rax, 1                      # SYS_write
     syscall
 
@@ -1219,9 +1219,9 @@ do_post:
     syscall
 
     # Send HTTP 200 OK response header to client
-    mov rdi, r13
-    lea rsi, [rip + http_ok]
     mov rdx, http_ok_len
+    lea rsi, [rip + http_ok]
+    mov rdi, r13
     mov rax, 1                      # SYS_write
     syscall
     jmp child_exit
@@ -1239,16 +1239,16 @@ do_get:
     mov BYTE PTR [rsi], 0           # Overwrite space with '\0' to null-terminate filepath
 
     # Open requested file read-only: open(filepath, O_RDONLY=0, mode=0)
-    xor rsi, rsi
     xor rdx, rdx
+    xor rsi, rsi
     mov rax, 2                      # SYS_open
     syscall
     mov r10, rax                    # r10 = opened file_fd
 
     # Read file contents into file_buf
-    mov rdi, r10
-    mov rsi, r15
     mov rdx, 1024
+    mov rsi, r15
+    mov rdi, r10
     xor rax, rax                    # SYS_read (0)
     syscall
     mov r9, rax                     # r9 = number of file bytes read
@@ -1259,16 +1259,16 @@ do_get:
     syscall
 
     # Send HTTP 200 OK response header to client
-    mov rdi, r13
-    lea rsi, [rip + http_ok]
     mov rdx, http_ok_len
+    lea rsi, [rip + http_ok]
+    mov rdi, r13
     mov rax, 1                      # SYS_write
     syscall
 
     # Send file contents back to client: write(client_fd, file_buf, bytes_read)
-    mov rdi, r13
-    mov rsi, r15
     mov rdx, r9
+    mov rsi, r15
+    mov rdi, r13
     mov rax, 1                      # SYS_write
     syscall
 
