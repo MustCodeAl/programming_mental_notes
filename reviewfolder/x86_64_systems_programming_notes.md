@@ -1,6 +1,5 @@
 # x86-64 Architecture & Linux Systems Programming Reference
 
-
 ---
 
 ## 1. CPU Architecture, Execution Model & Registers
@@ -123,31 +122,30 @@ Linux programs never access physical RAM directly. The kernel and the CPU's **Me
 When the kernel loads an **ELF (Executable and Linkable Format)** binary, it maps distinct sections with specific permissions:
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
-flowchart TB
-    HI("<b>0x00007fffffffffff</b> — Top of User Space")
-    STACK("<b>Stack (RW-)</b> — Call frames & locals (grows DOWN ↓)")
-    MMAP("<b>Shared Libs & mmap</b> — .so libraries & mapped regions")
-    HEAP("<b>Heap (RW-)</b> — malloc / brk dynamic memory (grows UP ↑)")
-    BSS("<b>.bss (RW-)</b> — Uninitialized globals (zero-filled)")
-    DATA("<b>.data (RW-)</b> — Initialized globals")
-    RODATA("<b>.rodata (R--)</b> — String literals & constants")
-    TEXT("<b>.text (R-X)</b> — Executable machine code")
-    NULL("<b>NULL Guard (&lt; 0x10000)</b> — Unmapped (traps NULL derefs)")
+%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 12, 'rankSpacing': 18, 'padding': 6}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
+flowchart LR
+    NULL("<b>NULL Guard</b><br/>&lt; 0x10000<br/>Unmapped")
+    TEXT("<b>.text</b><br/>R-X<br/>Code")
+    RODATA("<b>.rodata</b><br/>R--<br/>Constants")
+    DATA("<b>.data</b><br/>RW-<br/>Init globals")
+    BSS("<b>.bss</b><br/>RW-<br/>Zero globals")
+    HEAP("<b>Heap →</b><br/>RW-<br/>Grows UP")
+    MMAP("<b>mmap / .so</b><br/>Varies<br/>Shared libs")
+    STACK("<b>← Stack</b><br/>RW-<br/>Grows DOWN")
+    HI("<b>0x7fff...ffff</b><br/>Top of<br/>User Space")
 
-    HI --- STACK
+    NULL --- TEXT --- RODATA --- DATA --- BSS --- HEAP --> MMAP
     STACK --> MMAP
-    HEAP --> MMAP
-    HEAP --- BSS --- DATA --- RODATA --- TEXT --- NULL
+    STACK --- HI
 
     classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
     classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
     classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
     classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
 
-    class HI,NULL neutral
-    class STACK,HEAP,BSS,DATA data
-    class MMAP,RODATA shared
+    class NULL,HI neutral
+    class DATA,BSS,HEAP,STACK data
+    class RODATA,MMAP shared
     class TEXT focal
 ```
 
@@ -341,21 +339,18 @@ When a callee returns, `ret` only pops the return address and increments `rsp`�
 Before jumping to `_start`, the kernel lays out launch metadata at the initial `rsp` and higher addresses. Both `argv[]` and `envp[]` are **NULL-pointer-terminated** arrays of 8-byte string pointers:
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
-flowchart TB
-    HI("<b>Higher Addresses</b>")
-    STR_ENV("<b>Environment strings</b> — HOME=..., PATH=...")
-    STR_ARG("<b>Argument strings</b> — ./app, Hi")
-    AUXV("<b>auxv[]</b> — Auxiliary Vector (page size, AT_RANDOM, AT_ENTRY)")
-    NULL_ENV("<b>0 (NULL)</b> — End of envp[]")
-    ENVP("<b>envp[0], envp[1], ...</b> — Pointers to NAME=VALUE")
-    NULL_ARG("<b>0 (NULL)</b> — End of argv[]")
-    ARGV1("<b>argv[1]  [rsp + 16]</b> — Pointer to 1st argument")
-    ARGV0("<b>argv[0]  [rsp + 8]</b> — Pointer to program name")
-    ARGC("<b>argc  [rsp + 0]</b> ← Initial rsp (64-bit count)")
-    LO("<b>Lower Addresses</b> (stack grows down ↓)")
+%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 12, 'rankSpacing': 18, 'padding': 6}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
+flowchart LR
+    ARGC("<b>argc</b><br/>[rsp + 0]<br/>← Initial rsp")
+    ARGV0("<b>argv[0]</b><br/>[rsp + 8]<br/>Program")
+    ARGV1("<b>argv[1..]</b><br/>[rsp + 16]<br/>Args")
+    N1("<b>0 (NULL)</b><br/>End of<br/>argv[]")
+    ENVP("<b>envp[...]</b><br/>NAME=VAL<br/>pointers")
+    N2("<b>0 (NULL)</b><br/>End of<br/>envp[]")
+    AUXV("<b>auxv[]</b><br/>AT_RANDOM<br/>AT_ENTRY")
+    STRS("<b>Strings</b><br/>./app, Hi<br/>HOME=...")
 
-    HI --- STR_ENV --- STR_ARG --- AUXV --- NULL_ENV --- ENVP --- NULL_ARG --- ARGV1 --- ARGV0 --- ARGC --- LO
+    ARGC --- ARGV0 --- ARGV1 --- N1 --- ENVP --- N2 --- AUXV --- STRS
 
     classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
     classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
@@ -363,11 +358,11 @@ flowchart TB
     classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
     classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
 
-    class HI,LO,NULL_ENV,NULL_ARG neutral
-    class STR_ENV,STR_ARG data
-    class AUXV shared
-    class ENVP,ARGV1,ARGV0 trans
     class ARGC focal
+    class ARGV0,ARGV1,ENVP trans
+    class N1,N2 neutral
+    class AUXV shared
+    class STRS data
 ```
 
 * **Reading `argv[1]`:** `mov rdi, [rsp + 16]` gets the pointer; `mov al, BYTE PTR [rdi]` gets its first character.
@@ -813,16 +808,15 @@ A function pointer is just a 64-bit code address—call it indirectly via a regi
 ### Standard Stack Frame Layout & Prologue/Epilogue
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
-flowchart TB
-    CALLER("<b>Caller's Stack Frame</b> — Higher Addresses")
-    RETADDR("<b>Return Address (8B)</b>  [rbp + 8] — pushed by call")
-    OLDRBP("<b>Saved rbp (8B)</b>  [rbp + 0] ← rbp (pushed by prologue)")
-    SAVED("<b>Callee-Saved Regs</b>  [rbp - 8] — e.g. push rbx")
-    LOCALS("<b>Local Variables & Buffers</b>  [rbp - 16] .. [rsp] ← rsp (sub rsp, 24)")
-    LO("<b>Lower Addresses</b> (stack grows down ↓)")
+%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 12, 'rankSpacing': 18, 'padding': 6}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
+flowchart LR
+    LOCALS("<b>Locals & Buffers</b><br/>[rbp - 16] .. [rsp]<br/>← rsp (sub rsp, 24)")
+    SAVED("<b>Callee-Saved</b><br/>[rbp - 8]<br/>e.g. push rbx")
+    OLDRBP("<b>Saved rbp (8B)</b><br/>[rbp + 0]<br/>← rbp")
+    RETADDR("<b>Return Addr (8B)</b><br/>[rbp + 8]<br/>Pushed by call")
+    CALLER("<b>Caller's Frame</b><br/>[rbp + 16]+<br/>Higher addresses")
 
-    CALLER --- RETADDR --- OLDRBP --- SAVED --- LOCALS --- LO
+    LOCALS --- SAVED --- OLDRBP --- RETADDR --- CALLER
 
     classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
     classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
@@ -830,11 +824,11 @@ flowchart TB
     classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
     classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
 
-    class CALLER,LO neutral
-    class RETADDR danger
-    class OLDRBP trans
-    class SAVED shared
     class LOCALS data
+    class SAVED shared
+    class OLDRBP trans
+    class RETADDR danger
+    class CALLER neutral
 ```
 
 ```asm
