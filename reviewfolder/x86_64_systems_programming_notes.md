@@ -1,5 +1,6 @@
 # x86-64 Architecture & Linux Systems Programming Reference
 
+
 ---
 
 ## 1. CPU Architecture, Execution Model & Registers
@@ -124,38 +125,30 @@ When the kernel loads an **ELF (Executable and Linkable Format)** binary, it map
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart TB
-    HI("<b>0x00007fffffffffff</b><br/>Top of User Space")
-    STACK("<b>Stack (RW-)</b><br/>Call frames & locals — grows DOWN ↓")
-    MMAP("<b>Shared Libs & mmap</b><br/>.so libraries & mapped regions")
-    HEAP("<b>Heap (RW-)</b><br/>malloc / brk — grows UP ↑")
-    subgraph ELF ["Loaded ELF Sections"]
-        direction TB
-        BSS("<b>.bss (RW-)</b><br/>Uninitialized globals (zero-filled)")
-        DATA("<b>.data (RW-)</b><br/>Initialized globals")
-        RODATA("<b>.rodata (R--)</b><br/>String literals & constants")
-        TEXT("<b>.text (R-X)</b><br/>Executable machine code")
-        BSS --- DATA --- RODATA --- TEXT
-    end
-    NULL("<b>NULL Guard (&lt; 0x10000)</b><br/>Unmapped — traps NULL derefs")
+    HI("<b>0x00007fffffffffff</b> — Top of User Space")
+    STACK("<b>Stack (RW-)</b> — Call frames & locals (grows DOWN ↓)")
+    MMAP("<b>Shared Libs & mmap</b> — .so libraries & mapped regions")
+    HEAP("<b>Heap (RW-)</b> — malloc / brk dynamic memory (grows UP ↑)")
+    BSS("<b>.bss (RW-)</b> — Uninitialized globals (zero-filled)")
+    DATA("<b>.data (RW-)</b> — Initialized globals")
+    RODATA("<b>.rodata (R--)</b> — String literals & constants")
+    TEXT("<b>.text (R-X)</b> — Executable machine code")
+    NULL("<b>NULL Guard (&lt; 0x10000)</b> — Unmapped (traps NULL derefs)")
 
     HI --- STACK
     STACK --> MMAP
     HEAP --> MMAP
-    HEAP --- ELF
-    ELF --- NULL
+    HEAP --- BSS --- DATA --- RODATA --- TEXT --- NULL
 
-    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
     classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
-    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
-    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
     classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
     classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
     classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+
     class HI,NULL neutral
     class STACK,HEAP,BSS,DATA data
     class MMAP,RODATA shared
     class TEXT focal
-    style ELF fill:#ffffff,stroke:#3b82f6,stroke-width:1.5px,stroke-dasharray: 5 5,color:#1e3a8a
 ```
 
 | Segment / Section | Permissions | Contents & Purpose |
@@ -351,33 +344,30 @@ Before jumping to `_start`, the kernel lays out launch metadata at the initial `
 %%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart TB
     HI("<b>Higher Addresses</b>")
-    subgraph INIT_STACK ["Initial Process Stack (execve)"]
-        direction TB
-        STRINGS("<b>Environment & Argument Strings</b><br/>NUL-terminated ASCII: HOME=..., ./app, Hi")
-        AUXV("<b>auxv[] — Auxiliary Vector</b><br/>(type, value) pairs: page size, AT_RANDOM, AT_ENTRY · ends 0")
-        ENVP("<b>envp[0], envp[1], ... → NULL (0)</b><br/>8-byte pointers to NAME=VALUE strings")
-        ARGV("<b>argv[0] ([rsp + 8]), argv[1] ([rsp + 16]), ... → NULL (0)</b><br/>8-byte pointers to program name & CLI arguments")
-        ARGC("<b>argc ([rsp + 0]) ← Initial rsp</b><br/>64-bit integer argument count")
-        STRINGS --- AUXV --- ENVP --- ARGV --- ARGC
-    end
-    LO("<b>Lower Addresses</b><br/>Stack grows downward ↓")
+    STR_ENV("<b>Environment strings</b> — HOME=..., PATH=...")
+    STR_ARG("<b>Argument strings</b> — ./app, Hi")
+    AUXV("<b>auxv[]</b> — Auxiliary Vector (page size, AT_RANDOM, AT_ENTRY)")
+    NULL_ENV("<b>0 (NULL)</b> — End of envp[]")
+    ENVP("<b>envp[0], envp[1], ...</b> — Pointers to NAME=VALUE")
+    NULL_ARG("<b>0 (NULL)</b> — End of argv[]")
+    ARGV1("<b>argv[1]  [rsp + 16]</b> — Pointer to 1st argument")
+    ARGV0("<b>argv[0]  [rsp + 8]</b> — Pointer to program name")
+    ARGC("<b>argc  [rsp + 0]</b> ← Initial rsp (64-bit count)")
+    LO("<b>Lower Addresses</b> (stack grows down ↓)")
 
-    HI --- INIT_STACK --- LO
+    HI --- STR_ENV --- STR_ARG --- AUXV --- NULL_ENV --- ENVP --- NULL_ARG --- ARGV1 --- ARGV0 --- ARGC --- LO
 
-    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
     classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
     classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
-    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
     classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
     classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
     classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
 
-    class HI,LO neutral
-    class STRINGS data
+    class HI,LO,NULL_ENV,NULL_ARG neutral
+    class STR_ENV,STR_ARG data
     class AUXV shared
-    class ENVP,ARGV trans
+    class ENVP,ARGV1,ARGV0 trans
     class ARGC focal
-    style INIT_STACK fill:#ffffff,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
 ```
 
 * **Reading `argv[1]`:** `mov rdi, [rsp + 16]` gets the pointer; `mov al, BYTE PTR [rdi]` gets its first character.
@@ -825,31 +815,26 @@ A function pointer is just a 64-bit code address—call it indirectly via a regi
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart TB
-    CALLER("<b>Caller's Stack Frame</b><br/>Higher addresses")
-    subgraph FRAME ["Current Function Frame"]
-        direction TB
-        RETADDR("<b>Return Address (8B)</b><br/>[rbp + 8] — pushed by call")
-        OLDRBP("<b>Saved rbp (8B)</b><br/>← rbp (frame pointer)")
-        SAVED("<b>Callee-Saved Regs</b><br/>e.g. rbx at [rbp - 8]")
-        LOCALS("<b>Locals & Buffers</b><br/>[rbp - 16]+ ← rsp")
-        RETADDR --- OLDRBP --- SAVED --- LOCALS
-    end
+    CALLER("<b>Caller's Stack Frame</b> — Higher Addresses")
+    RETADDR("<b>Return Address (8B)</b>  [rbp + 8] — pushed by call")
+    OLDRBP("<b>Saved rbp (8B)</b>  [rbp + 0] ← rbp (pushed by prologue)")
+    SAVED("<b>Callee-Saved Regs</b>  [rbp - 8] — e.g. push rbx")
+    LOCALS("<b>Local Variables & Buffers</b>  [rbp - 16] .. [rsp] ← rsp (sub rsp, 24)")
+    LO("<b>Lower Addresses</b> (stack grows down ↓)")
 
-    CALLER --- FRAME
+    CALLER --- RETADDR --- OLDRBP --- SAVED --- LOCALS --- LO
 
-    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
     classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
     classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
     classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
     classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
     classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
-    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-    class CALLER neutral
+
+    class CALLER,LO neutral
     class RETADDR danger
     class OLDRBP trans
     class SAVED shared
     class LOCALS data
-    style FRAME fill:#ffffff,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
 ```
 
 ```asm
