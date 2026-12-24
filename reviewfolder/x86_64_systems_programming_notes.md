@@ -122,21 +122,34 @@ Linux programs never access physical RAM directly. The kernel and the CPU's **Me
 When the kernel loads an **ELF (Executable and Linkable Format)** binary, it maps distinct sections with specific permissions:
 
 ```mermaid
-%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 12, 'rankSpacing': 18, 'padding': 6}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
+%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
-    NULL("<b>NULL Guard</b><br/>&lt; 0x10000<br/>Unmapped")
-    TEXT("<b>.text</b><br/>R-X<br/>Code")
-    RODATA("<b>.rodata</b><br/>R--<br/>Constants")
-    DATA("<b>.data</b><br/>RW-<br/>Init globals")
-    BSS("<b>.bss</b><br/>RW-<br/>Zero globals")
-    HEAP("<b>Heap →</b><br/>RW-<br/>Grows UP")
-    MMAP("<b>mmap / .so</b><br/>Varies<br/>Shared libs")
-    STACK("<b>← Stack</b><br/>RW-<br/>Grows DOWN")
-    HI("<b>0x7fff...ffff</b><br/>Top of<br/>User Space")
+    subgraph VMEM ["Virtual Address Space:  Low Addresses (0x0)  ────────────────────────────►  High Addresses (0x7fff...ffff)"]
+        direction LR
+        NULL("<b>NULL Guard</b><br/>&lt; 0x10000<br/>Unmapped")
 
-    NULL --- TEXT --- RODATA --- DATA --- BSS --- HEAP --> MMAP
-    STACK --> MMAP
-    STACK --- HI
+        subgraph ELF ["ELF Binary (Fixed at Load)"]
+            direction LR
+            TEXT("<b>.text</b><br/>R-X<br/>Code")
+            RODATA("<b>.rodata</b><br/>R--<br/>Constants")
+            DATA("<b>.data</b><br/>RW-<br/>Init globals")
+            BSS("<b>.bss</b><br/>RW-<br/>Zero globals")
+            TEXT --- RODATA --- DATA --- BSS
+        end
+
+        subgraph DYN ["Runtime Dynamic Memory"]
+            direction LR
+            HEAP("<b>Heap →</b><br/>RW-<br/>Grows UP")
+            MMAP("<b>mmap / .so</b><br/>Varies<br/>Shared libs")
+            STACK("<b>← Stack</b><br/>RW-<br/>Grows DOWN")
+            HEAP --> MMAP
+            STACK --> MMAP
+        end
+
+        HI("<b>Top of<br/>User Space</b><br/>0x7fff...ffff")
+
+        NULL --- ELF --- DYN --- HI
+    end
 
     classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
     classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
@@ -147,6 +160,9 @@ flowchart LR
     class DATA,BSS,HEAP,STACK data
     class RODATA,MMAP shared
     class TEXT focal
+    style VMEM fill:#ffffff,stroke:#cbd5e1,stroke-width:1px,color:#475569
+    style ELF fill:#f8fafc,stroke:#3b82f6,stroke-width:1.5px,stroke-dasharray: 5 5,color:#1e3a8a
+    style DYN fill:#f8fafc,stroke:#10b981,stroke-width:1.5px,stroke-dasharray: 5 5,color:#065f46
 ```
 
 | Segment / Section | Permissions | Contents & Purpose |
@@ -339,18 +355,36 @@ When a callee returns, `ret` only pops the return address and increments `rsp`�
 Before jumping to `_start`, the kernel lays out launch metadata at the initial `rsp` and higher addresses. Both `argv[]` and `envp[]` are **NULL-pointer-terminated** arrays of 8-byte string pointers:
 
 ```mermaid
-%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 12, 'rankSpacing': 18, 'padding': 6}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
+%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
-    ARGC("<b>argc</b><br/>[rsp + 0]<br/>← Initial rsp")
-    ARGV0("<b>argv[0]</b><br/>[rsp + 8]<br/>Program")
-    ARGV1("<b>argv[1..]</b><br/>[rsp + 16]<br/>Args")
-    N1("<b>0 (NULL)</b><br/>End of<br/>argv[]")
-    ENVP("<b>envp[...]</b><br/>NAME=VAL<br/>pointers")
-    N2("<b>0 (NULL)</b><br/>End of<br/>envp[]")
-    AUXV("<b>auxv[]</b><br/>AT_RANDOM<br/>AT_ENTRY")
-    STRS("<b>Strings</b><br/>./app, Hi<br/>HOME=...")
+    subgraph INIT ["Initial Stack at _start:  Lower Addresses (rsp)  ────────────────────────────►  Higher Addresses"]
+        direction LR
 
-    ARGC --- ARGV0 --- ARGV1 --- N1 --- ENVP --- N2 --- AUXV --- STRS
+        subgraph ARGS ["Arguments (argv[])"]
+            direction LR
+            ARGC("<b>argc</b><br/>[rsp + 0]<br/>← Initial rsp")
+            ARGV0("<b>argv[0]</b><br/>[rsp + 8]<br/>Program ptr")
+            ARGV1("<b>argv[1..]</b><br/>[rsp + 16]<br/>Arg ptrs")
+            N1("<b>0 (NULL)</b><br/>End argv")
+            ARGC --- ARGV0 --- ARGV1 --- N1
+        end
+
+        subgraph ENV ["Environment (envp[])"]
+            direction LR
+            ENVP("<b>envp[...]</b><br/>NAME=VAL<br/>ptrs")
+            N2("<b>0 (NULL)</b><br/>End envp")
+            ENVP --- N2
+        end
+
+        subgraph META ["Kernel Metadata & Raw Strings"]
+            direction LR
+            AUXV("<b>auxv[]</b><br/>AT_RANDOM<br/>AT_ENTRY")
+            STRS("<b>ASCII Strings</b><br/>./app, Hi<br/>HOME=...")
+            AUXV --- STRS
+        end
+
+        ARGS --- ENV --- META
+    end
 
     classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
     classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
@@ -363,6 +397,10 @@ flowchart LR
     class N1,N2 neutral
     class AUXV shared
     class STRS data
+    style INIT fill:#ffffff,stroke:#cbd5e1,stroke-width:1px,color:#475569
+    style ARGS fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
+    style ENV fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
+    style META fill:#f8fafc,stroke:#8b5cf6,stroke-width:1.5px,stroke-dasharray: 5 5,color:#4c1d95
 ```
 
 * **Reading `argv[1]`:** `mov rdi, [rsp + 16]` gets the pointer; `mov al, BYTE PTR [rdi]` gets its first character.
@@ -808,15 +846,24 @@ A function pointer is just a 64-bit code address—call it indirectly via a regi
 ### Standard Stack Frame Layout & Prologue/Epilogue
 
 ```mermaid
-%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 12, 'rankSpacing': 18, 'padding': 6}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
+%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
-    LOCALS("<b>Locals & Buffers</b><br/>[rbp - 16] .. [rsp]<br/>← rsp (sub rsp, 24)")
-    SAVED("<b>Callee-Saved</b><br/>[rbp - 8]<br/>e.g. push rbx")
-    OLDRBP("<b>Saved rbp (8B)</b><br/>[rbp + 0]<br/>← rbp")
-    RETADDR("<b>Return Addr (8B)</b><br/>[rbp + 8]<br/>Pushed by call")
-    CALLER("<b>Caller's Frame</b><br/>[rbp + 16]+<br/>Higher addresses")
+    subgraph SFRAME ["Stack Frame Layout:  Lower Addresses (rsp)  ──────────────────────►  Higher Addresses (Caller)"]
+        direction LR
 
-    LOCALS --- SAVED --- OLDRBP --- RETADDR --- CALLER
+        subgraph CALLEE ["Current Function Frame (Callee)"]
+            direction LR
+            LOCALS("<b>Locals & Buffers</b><br/>[rbp - 16] .. [rsp]<br/>← rsp (sub rsp, 24)")
+            SAVED("<b>Callee-Saved</b><br/>[rbp - 8]<br/>e.g. push rbx")
+            OLDRBP("<b>Saved rbp (8B)</b><br/>[rbp + 0]<br/>← rbp (prologue)")
+            RETADDR("<b>Return Addr (8B)</b><br/>[rbp + 8]<br/>Pushed by call")
+            LOCALS --- SAVED --- OLDRBP --- RETADDR
+        end
+
+        CALLER("<b>Caller's Frame</b><br/>[rbp + 16]+<br/>Outer locals")
+
+        CALLEE --- CALLER
+    end
 
     classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
     classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
@@ -829,6 +876,8 @@ flowchart LR
     class OLDRBP trans
     class RETADDR danger
     class CALLER neutral
+    style SFRAME fill:#ffffff,stroke:#cbd5e1,stroke-width:1px,color:#475569
+    style CALLEE fill:#f8fafc,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
 ```
 
 ```asm
