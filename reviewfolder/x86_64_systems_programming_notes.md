@@ -45,28 +45,33 @@ x86-64 provides **16 general-purpose 64-bit integer registers**, **16 SIMD (**S*
 For backward compatibility with 32-bit, 16-bit, and 8-bit code, you can read or write smaller portions ("slices") of any 64-bit register directly:
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#b34712'}}}%%
 flowchart LR
-    subgraph RAX ["rax (64-bit QWORD: bits 63..0)"]
+    subgraph RAX ["rax — 64-bit QWORD (bits 63..0)"]
         direction LR
-        U32["Upper 32 bits<br/>(bits 63..32)<br/><i>Zeroed on 32-bit write</i>"]
-        subgraph EAX ["eax (32-bit DWORD: bits 31..0)"]
+        U32("<sup>UPPER 32 BITS</sup><br/><b>bits 63..32</b><br/><small>Zeroed on 32-bit write</small>")
+        subgraph EAX ["eax — 32-bit DWORD (bits 31..0)"]
             direction LR
-            U16["Bits 31..16"]
-            subgraph AX ["ax (16-bit WORD: bits 15..0)"]
+            U16("<sup>UPPER 16</sup><br/><b>bits 31..16</b><br/><small>Untouched by ax/al</small>")
+            subgraph AX ["ax — 16-bit WORD (bits 15..0)"]
                 direction LR
-                AH["ah<br/>(bits 15..8)"]
-                AL["al<br/>(bits 7..0)"]
+                AH("<sup>HIGH BYTE</sup><br/><b>ah</b><br/><small>bits 15..8</small>")
+                AL("<sup>LOW BYTE</sup><br/><b>al</b><br/><small>bits 7..0</small>")
             end
         end
     end
 
-    style RAX fill:#1e293b,stroke:#64748b,color:#f8fafc
-    style U32 fill:#334155,stroke:#94a3b8,color:#e2e8f0
-    style EAX fill:#1d4ed8,stroke:#60a5fa,color:#ffffff
-    style U16 fill:#2563eb,stroke:#93c5fd,color:#ffffff
-    style AX fill:#047857,stroke:#34d399,color:#ffffff
-    style AH fill:#d97706,stroke:#fbbf24,color:#ffffff
-    style AL fill:#b91c1c,stroke:#f87171,color:#ffffff
+    classDef card fill:#f8fafc,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
+    classDef focus fill:#f8fafc,stroke:#b34712,stroke-width:2px,color:#0f172a
+    classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    classDef muted fill:#f1f5f9,stroke:#cbd5e1,stroke-width:1px,color:#475569
+    class U32 muted
+    class U16 card
+    class AH focus
+    class AL accent
+    style RAX fill:#ffffff,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
+    style EAX fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#0f172a
+    style AX fill:#ffffff,stroke:#b34712,stroke-width:1.5px,stroke-dasharray: 5 5,color:#b34712
 ```
 
 | 64-bit (`QWORD`) | Lower 32-bit (`DWORD`) | Lower 16-bit (`WORD`) | Lower 8-bit (`BYTE`) |
@@ -114,35 +119,37 @@ Linux programs never access physical RAM directly. The kernel and the CPU's **Me
 When the kernel loads an **ELF (Executable and Linkable Format)** binary, it maps distinct sections with specific permissions:
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#b34712'}}}%%
 flowchart TB
-    HI["High Addresses (0x00007fffffffffff)"]
-    STACK["Stack (RW-)<br/>Call frames & locals — grows DOWN ↓"]
-    MMAP["Shared Libraries (.so) & mmap() regions"]
-    HEAP["Heap (RW-)<br/>malloc / brk — grows UP ↑"]
-    BSS[".bss (RW-)<br/>Uninitialized globals (zero-filled)"]
-    DATA[".data (RW-)<br/>Initialized globals"]
-    RODATA[".rodata (R--)<br/>String literals & constants"]
-    TEXT[".text (R-X)<br/>Executable machine code"]
-    NULL["Unmapped NULL Guard (< 0x10000)"]
+    HI("<sup>TOP OF USER SPACE</sup><br/><b>0x00007fffffffffff</b>")
+    STACK("<sup>RW- · GROWS DOWN ↓</sup><br/><b>Stack</b><br/><small>Call frames & local variables</small>")
+    MMAP("<sup>VARIES</sup><br/><b>Shared Libs & mmap</b><br/><small>.so libraries & mapped regions</small>")
+    HEAP("<sup>RW- · GROWS UP ↑</sup><br/><b>Heap</b><br/><small>malloc / brk dynamic memory</small>")
+    subgraph ELF ["Loaded ELF Sections"]
+        direction TB
+        BSS("<sup>RW-</sup><br/><b>.bss</b><br/><small>Uninitialized globals (zero-filled)</small>")
+        DATA("<sup>RW-</sup><br/><b>.data</b><br/><small>Initialized globals</small>")
+        RODATA("<sup>R--</sup><br/><b>.rodata</b><br/><small>String literals & constants</small>")
+        TEXT("<sup>R-X</sup><br/><b>.text</b><br/><small>Executable machine code</small>")
+        BSS --- DATA --- RODATA --- TEXT
+    end
+    NULL("<sup>UNMAPPED</sup><br/><b>NULL Guard</b><br/><small>&lt; 0x10000 — traps NULL derefs</small>")
 
     HI --- STACK
     STACK --> MMAP
     HEAP --> MMAP
-    HEAP --- BSS
-    BSS --- DATA
-    DATA --- RODATA
-    RODATA --- TEXT
-    TEXT --- NULL
+    HEAP --- ELF
+    ELF --- NULL
 
-    style HI fill:#0f172a,stroke:#475569,color:#cbd5e1
-    style STACK fill:#b91c1c,stroke:#f87171,color:#ffffff
-    style MMAP fill:#1e293b,stroke:#64748b,stroke-dasharray: 5 5,color:#e2e8f0
-    style HEAP fill:#d97706,stroke:#fbbf24,color:#ffffff
-    style BSS fill:#047857,stroke:#34d399,color:#ffffff
-    style DATA fill:#0f766e,stroke:#2dd4bf,color:#ffffff
-    style RODATA fill:#6d28d9,stroke:#a78bfa,color:#ffffff
-    style TEXT fill:#1d4ed8,stroke:#60a5fa,color:#ffffff
-    style NULL fill:#334155,stroke:#64748b,color:#cbd5e1
+    classDef card fill:#f8fafc,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
+    classDef focus fill:#f8fafc,stroke:#b34712,stroke-width:2px,color:#0f172a
+    classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    classDef muted fill:#f1f5f9,stroke:#cbd5e1,stroke-width:1px,color:#475569
+    class HI,NULL muted
+    class MMAP,BSS,DATA,RODATA card
+    class STACK,HEAP focus
+    class TEXT accent
+    style ELF fill:#ffffff,stroke:#b34712,stroke-width:1.5px,stroke-dasharray: 5 5,color:#b34712
 ```
 
 | Segment / Section | Permissions | Contents & Purpose |
@@ -158,20 +165,30 @@ flowchart TB
 ### Linking, Shared Libraries (`.so`), PIC/PIE & PLT/GOT
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#b34712'}}}%%
 flowchart LR
-    SRC["Source (.c / .s)"] --> ASM["Assembler (as)<br/>Machine code + relocations"]
-    ASM --> OBJ["Object File (.o)<br/>Unresolved symbols"]
-    OBJ --> LD["Linker (ld)"]
-    LD --> EXEC["ELF Executable<br/>Entry: _start"]
-    LD --> SO["Shared Library (.so)<br/>ld -shared (PIC)"]
-    EXEC -. "Runtime via ld-linux<br/>or dlopen()" .-> SO
+    SRC("<sup>SOURCE</sup><br/><b>.c / .s</b><br/><small>Human-readable code</small>")
+    ASM("<sup>ASSEMBLE</sup><br/><b>as</b><br/><small>Machine code & relocations</small>")
+    OBJ("<sup>OBJECT</sup><br/><b>.o</b><br/><small>Unresolved symbols</small>")
+    LD("<sup>LINK</sup><br/><b>ld</b><br/><small>Resolves & lays out ELF</small>")
+    EXEC("<sup>BINARY</sup><br/><b>ELF Executable</b><br/><small>Entry: _start</small>")
+    SO("<sup>DYNAMIC LIB</sup><br/><b>.so (PIC)</b><br/><small>ld -shared</small>")
 
-    style SRC fill:#334155,stroke:#94a3b8,color:#f8fafc
-    style ASM fill:#1d4ed8,stroke:#60a5fa,color:#ffffff
-    style OBJ fill:#6d28d9,stroke:#a78bfa,color:#ffffff
-    style LD fill:#d97706,stroke:#fbbf24,color:#ffffff
-    style EXEC fill:#047857,stroke:#34d399,color:#ffffff
-    style SO fill:#0f766e,stroke:#2dd4bf,color:#ffffff
+    SRC --> ASM --> OBJ --> LD
+    LD --> EXEC
+    LD --> SO
+    EXEC -. "ld-linux / dlopen()" .-> SO
+
+    classDef card fill:#f8fafc,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
+    classDef focus fill:#f8fafc,stroke:#b34712,stroke-width:2px,color:#0f172a
+    classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    classDef muted fill:#f1f5f9,stroke:#cbd5e1,stroke-width:1px,color:#475569
+    class SRC,ASM,OBJ card
+    class LD focus
+    class EXEC accent
+    class SO focus
+    linkStyle 4 stroke:#b34712,stroke-width:2px
+    linkStyle 6 stroke:#b34712,stroke-width:1.5px,stroke-dasharray: 5 5
 ```
 
 * **Static vs. Dynamic Linking:**
@@ -266,16 +283,21 @@ smaller addresses                                      larger addresses
 ```
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#b34712'}}}%%
 flowchart LR
-    STALE["Negative Offsets<br/>[rsp - 0x40] .. [rsp - 0x08]<br/><i>Stale old callee frame /<br/>128-byte Red Zone</i>"]
-    RET["Current rsp<br/>[rsp + 0x00]<br/><i>Return address<br/>pushed by call</i>"]
-    CALLER["Positive Offsets<br/>[rsp + 0x08] .. [rsp + 0x40]+<br/><i>Caller's local variables &<br/>outer stack frames</i>"]
+    STALE("<sup>NEGATIVE OFFSETS</sup><br/><b>[rsp - 0x40] .. [rsp - 0x08]</b><br/><small>Stale callee frame / 128B Red Zone</small>")
+    RET("<sup>CURRENT TOP</sup><br/><b>[rsp + 0x00]</b><br/><small>Return address pushed by call</small>")
+    CALLER("<sup>POSITIVE OFFSETS</sup><br/><b>[rsp + 0x08] .. [rsp + 0x40]+</b><br/><small>Caller's locals & outer frames</small>")
 
     STALE --- RET --- CALLER
 
-    style STALE fill:#b91c1c,stroke:#f87171,color:#ffffff
-    style RET fill:#d97706,stroke:#fbbf24,color:#ffffff
-    style CALLER fill:#047857,stroke:#34d399,color:#ffffff
+    classDef card fill:#f8fafc,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
+    classDef focus fill:#f8fafc,stroke:#b34712,stroke-width:2px,color:#0f172a
+    classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    classDef muted fill:#f1f5f9,stroke:#cbd5e1,stroke-width:1px,color:#475569
+    class STALE focus
+    class RET accent
+    class CALLER card
 ```
 
 ### Reaching Into the Caller's Frame (Positive Offsets)
@@ -514,29 +536,37 @@ A **system call (syscall)** is the controlled interface allowing Ring 3 code to 
 ### How `syscall` Works at the Hardware Level
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#b34712'}}}%%
 flowchart LR
-    subgraph RING3 ["User Mode (Ring 3)"]
-        PREP["1. Load Registers<br/>rax = syscall #<br/>rdi, rsi, rdx, r10, r8, r9 = args"]
-        RET["4. Resume User Code<br/>rax = return value / -errno"]
+    subgraph RING3 ["User Mode — Ring 3"]
+        direction LR
+        PREP("<sup>PREPARE</sup><br/><b>Load Registers</b><br/><small>rax = syscall #<br/>rdi, rsi, rdx, r10, r8, r9</small>")
     end
 
-    subgraph CPU ["CPU Hardware"]
-        TRAP["2. syscall<br/>rcx ← rip<br/>r11 ← rflags<br/>Ring 3 → Ring 0"]
+    subgraph KERNEL ["CPU Trap & Kernel Mode — Ring 0"]
+        direction LR
+        TRAP("<sup>TRANSITION</sup><br/><b>syscall</b><br/><small>rcx ← rip · r11 ← rflags<br/>Ring 3 → Ring 0</small>")
+        KERN("<sup>EXECUTE</sup><br/><b>Linux Kernel</b><br/><small>Validates args & runs op<br/>sysret → Ring 3</small>")
+        TRAP --> KERN
     end
 
-    subgraph RING0 ["Kernel Mode (Ring 0)"]
-        KERN["3. Linux Kernel<br/>Validates args & runs operation<br/>sysret (Ring 0 → Ring 3)"]
-    end
+    RET("<sup>DONE</sup><br/><b>Resume User Code</b><br/><small>rax = result or -errno</small>")
 
-    PREP --> TRAP --> KERN --> RET
+    PREP --> TRAP
+    KERN --> RET
 
-    style RING3 fill:#1e3a8a,stroke:#60a5fa,color:#ffffff
-    style PREP fill:#1d4ed8,stroke:#93c5fd,color:#ffffff
-    style RET fill:#047857,stroke:#34d399,color:#ffffff
-    style CPU fill:#78350f,stroke:#fbbf24,color:#ffffff
-    style TRAP fill:#d97706,stroke:#fcd34d,color:#ffffff
-    style RING0 fill:#7f1d1d,stroke:#f87171,color:#ffffff
-    style KERN fill:#b91c1c,stroke:#fca5a5,color:#ffffff
+    classDef card fill:#f8fafc,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
+    classDef focus fill:#f8fafc,stroke:#b34712,stroke-width:2px,color:#0f172a
+    classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    classDef muted fill:#f1f5f9,stroke:#cbd5e1,stroke-width:1px,color:#475569
+    class PREP card
+    class TRAP focus
+    class KERN focus
+    class RET accent
+    style RING3 fill:#ffffff,stroke:#cbd5e1,stroke-width:1.5px,color:#475569
+    style KERNEL fill:#ffffff,stroke:#b34712,stroke-width:1.5px,stroke-dasharray: 5 5,color:#b34712
+    linkStyle 1 stroke:#b34712,stroke-width:2px
+    linkStyle 2 stroke:#b34712,stroke-width:2px
 ```
 
 *(Because `syscall` overwrites `rcx` and `r11` in hardware, Linux syscalls use `r10` instead of `rcx` for the 4th argument.)*
@@ -643,7 +673,9 @@ jmp rax                          # Indirect jump to that case
 ```
 
 * **Inspecting a Jump Table in GDB:** `objdump` tries to disassemble jump table data as garbage instructions. Instead, dump the table in GDB with `x/256a 0x402000` (256 8-byte addresses). Recover the input index of any slot from its **slot address** (left column of `x/a` output):
-  $$\text{index} = \frac{\text{slot\_address} - \text{table\_base}}{8}$$
+  $$
+  \text{index} = \frac{\text{slot address} - \text{table base}}{8}
+  $$
 
 ---
 
@@ -757,20 +789,29 @@ A function pointer is just a 64-bit code address—call it indirectly via a regi
 ### Standard Stack Frame Layout & Prologue/Epilogue
 
 ```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#b34712'}}}%%
 flowchart TB
-    CALLER["Caller's Stack Frame<br/>(Higher Addresses)"]
-    RETADDR["Return Address (8 bytes)<br/><i>Pushed by call</i> — [rbp + 8]"]
-    OLDRBP["Saved rbp (8 bytes)<br/><i>Pushed by prologue</i> ← <b>rbp</b>"]
-    SAVED["Saved Callee-Saved Regs<br/>e.g., rbx — [rbp - 8]"]
-    LOCALS["Local Variables & Buffers<br/>[rbp - 16], [rbp - 24] ... ← <b>rsp</b>"]
+    CALLER("<sup>HIGHER ADDRESSES</sup><br/><b>Caller's Stack Frame</b>")
+    subgraph FRAME ["Current Function Frame"]
+        direction TB
+        RETADDR("<sup>PUSHED BY CALL</sup><br/><b>Return Address (8B)</b><br/><small>[rbp + 8]</small>")
+        OLDRBP("<sup>FRAME POINTER ← rbp</sup><br/><b>Saved rbp (8B)</b><br/><small>Pushed by prologue</small>")
+        SAVED("<sup>NON-VOLATILE</sup><br/><b>Callee-Saved Regs</b><br/><small>e.g. rbx at [rbp - 8]</small>")
+        LOCALS("<sup>STACK TOP ← rsp</sup><br/><b>Locals & Buffers</b><br/><small>[rbp - 16], [rbp - 24] ...</small>")
+        RETADDR --- OLDRBP --- SAVED --- LOCALS
+    end
 
-    CALLER --- RETADDR --- OLDRBP --- SAVED --- LOCALS
+    CALLER --- FRAME
 
-    style CALLER fill:#334155,stroke:#94a3b8,color:#e2e8f0
-    style RETADDR fill:#b91c1c,stroke:#f87171,color:#ffffff
-    style OLDRBP fill:#d97706,stroke:#fbbf24,color:#ffffff
-    style SAVED fill:#6d28d9,stroke:#a78bfa,color:#ffffff
-    style LOCALS fill:#047857,stroke:#34d399,color:#ffffff
+    classDef card fill:#f8fafc,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
+    classDef focus fill:#f8fafc,stroke:#b34712,stroke-width:2px,color:#0f172a
+    classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    classDef muted fill:#f1f5f9,stroke:#cbd5e1,stroke-width:1px,color:#475569
+    class CALLER muted
+    class RETADDR accent
+    class OLDRBP focus
+    class SAVED,LOCALS card
+    style FRAME fill:#ffffff,stroke:#b34712,stroke-width:1.5px,stroke-dasharray: 5 5,color:#b34712
 ```
 
 ```asm
@@ -1048,28 +1089,39 @@ Linux exposes TCP/IP connections via the **BSD/POSIX** (**P**ortable **O**perati
 ### Server Socket Lifecycle & Concurrency Models
 
 ```mermaid
-flowchart TD
-    SOCK["socket() — rax=41<br/>Create server_fd"]
-    BIND["bind() — rax=49<br/>Attach 0.0.0.0:80"]
-    LISTEN["listen() — rax=50<br/>Queue connections"]
-    ACCEPT["accept() — rax=43<br/>Returns client_fd"]
-    FORK{"fork() — rax=57"}
-    PARENT["Parent (rax > 0)<br/>close(client_fd)"]
-    CHILD["Child (rax == 0)<br/>close(server_fd)<br/>read() → GET/POST → write()"]
-    EXIT["close(client_fd)<br/>exit(0) — rax=60"]
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#b34712'}}}%%
+flowchart LR
+    SOCK("<sup>STEP 1 · rax=41</sup><br/><b>socket()</b><br/><small>Create server_fd</small>")
+    BIND("<sup>STEP 2 · rax=49</sup><br/><b>bind()</b><br/><small>Attach 0.0.0.0:80</small>")
+    LISTEN("<sup>STEP 3 · rax=50</sup><br/><b>listen()</b><br/><small>Queue connections</small>")
+    ACCEPT("<sup>STEP 4 · rax=43</sup><br/><b>accept()</b><br/><small>Returns client_fd</small>")
 
-    SOCK --> BIND --> LISTEN --> ACCEPT --> FORK
-    FORK -->|Parent| PARENT --> ACCEPT
-    FORK -->|Child| CHILD --> EXIT
+    subgraph WORKER ["per connection — fork() (rax=57)"]
+        direction LR
+        PARENT("<sup>PARENT · rax &gt; 0</sup><br/><b>close(client_fd)</b><br/><small>Loop back to accept()</small>")
+        CHILD("<sup>CHILD · rax == 0</sup><br/><b>handle_client</b><br/><small>close(server_fd)<br/>read → GET/POST → write</small>")
+    end
 
-    style SOCK fill:#1d4ed8,stroke:#60a5fa,color:#ffffff
-    style BIND fill:#1d4ed8,stroke:#60a5fa,color:#ffffff
-    style LISTEN fill:#1d4ed8,stroke:#60a5fa,color:#ffffff
-    style ACCEPT fill:#6d28d9,stroke:#a78bfa,color:#ffffff
-    style FORK fill:#d97706,stroke:#fbbf24,color:#ffffff
-    style PARENT fill:#0f766e,stroke:#2dd4bf,color:#ffffff
-    style CHILD fill:#047857,stroke:#34d399,color:#ffffff
-    style EXIT fill:#b91c1c,stroke:#f87171,color:#ffffff
+    EXIT("<sup>DONE · rax=60</sup><br/><b>exit(0)</b><br/><small>close(client_fd) & exit</small>")
+
+    SOCK --> BIND --> LISTEN --> ACCEPT
+    ACCEPT --> PARENT
+    ACCEPT --> CHILD
+    PARENT -. "next client" .-> ACCEPT
+    CHILD --> EXIT
+
+    classDef card fill:#f8fafc,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
+    classDef focus fill:#f8fafc,stroke:#b34712,stroke-width:2px,color:#0f172a
+    classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    classDef muted fill:#f1f5f9,stroke:#cbd5e1,stroke-width:1px,color:#475569
+    class SOCK,BIND,LISTEN card
+    class ACCEPT focus
+    class PARENT card
+    class CHILD focus
+    class EXIT accent
+    style WORKER fill:#ffffff,stroke:#b34712,stroke-width:1.5px,stroke-dasharray: 5 5,color:#b34712
+    linkStyle 4 stroke:#b34712,stroke-width:2px
+    linkStyle 6 stroke:#b34712,stroke-width:2px
 ```
 
 1. **`socket(AF_INET=2, SOCK_STREAM=1, 0)` (`rax = 41`):** Allocates a TCP/IPv4 socket (`server_fd`).
