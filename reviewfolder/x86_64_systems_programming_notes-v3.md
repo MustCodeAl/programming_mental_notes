@@ -11,7 +11,7 @@ A modern CPU executes machine code using the **Fetch–Decode–Execute cycle**:
 
 A **CPU register** is a tiny, ultra-fast storage location built directly inside the processor core. Accessing registers takes ~1 clock cycle (sub-nanosecond), whereas L1/L2/L3 caches take ~4–40 cycles and main RAM takes ~100–300 cycles. Virtually all arithmetic, logic, and address calculations happen inside registers.
 
-x86-64 provides **16 general-purpose 64-bit integer registers**, **16 SIMD/floating-point vector registers (`xmm0`–`xmm15`, 128-bit; extended to `ymm`/`zmm` with AVX)**, the instruction pointer (`rip`), and the status flags register (`rflags`).
+x86-64 provides **16 general-purpose 64-bit integer registers**, **16 SIMD (**S**ingle **I**nstruction, **M**ultiple **D**ata)/floating-point vector registers (`xmm0`–`xmm15`, e**X**tended **MM**X 128-bit; extended to `ymm`/`zmm` with AVX — **A**dvanced **V**ector **E**xtensions)**, the instruction pointer (`rip`), and the status flags register (`rflags`).
 
 ### Register Names & Roles
 
@@ -150,7 +150,7 @@ flowchart TB
 | **`.text`** | `R-X` | Compiled machine instructions. Read-only and executable so code cannot overwrite itself. |
 | **`.rodata`** | `R--` | Read-only data such as string literals (`"Hello, world\0"`) and constant lookup tables. |
 | **`.data`** | `RW-` | Initialized global and static variables known at compile time. |
-| **`.bss`** | `RW-` | Uninitialized global and static variables (zero bytes on disk; zero-filled by the kernel at startup). |
+| **`.bss`** (*Block Started by Symbol*) | `RW-` | Uninitialized global and static variables (zero bytes on disk; zero-filled by the kernel at startup). |
 | **Heap** | `RW-` | Dynamic runtime memory (`malloc`, `brk`, `mmap`), growing upward toward higher addresses. |
 | **Shared Libs / `mmap`** | Varies | Dynamically loaded `.so` libraries (e.g., `libc.so.6`) and anonymous/file-backed `mmap` regions. |
 | **Stack** | `RW-` | Per-thread call frames, return addresses, and local variables, growing downward toward lower addresses. |
@@ -182,9 +182,9 @@ flowchart LR
   * **PIE (Position-Independent Executable):** Applies PIC to the main executable so the kernel can randomize code, stack, heap, and library base addresses on every run (**ASLR** — Address Space Layout Randomization).
 * **PLT & GOT (How Dynamic Calls Work):** Because a shared library's address changes every run under ASLR, calling an external function like `puts` goes through two tables:
   * **PLT (Procedure Linkage Table, in `.text`):** Tiny executable stub (`call puts@plt`) that jumps indirectly through the function's GOT entry (`jmp QWORD PTR [rip + puts@got]`).
-  * **GOT (Global Offset Table, in `.data`/`.got.plt`):** Writable pointer table holding the resolved runtime addresses of imported functions. Under **lazy binding**, the first call jumps to `ld-linux` to resolve `puts` and patch the GOT entry; subsequent calls jump straight to `puts`. *(Full RELRO resolves all GOT entries at startup and marks the GOT read-only.)*
-* **Runtime Plugin Loading (`dlopen` / `dlsym`):** Programs can also load a `.so` on demand at runtime using `dlopen("./libplugin.so", RTLD_LAZY)` and look up exported `.global` function pointers with `dlsym(handle, "my_func")`.
-* **Controlling Library Resolution:** Inspect dependencies with `ldd ./app`; override search paths with `LD_LIBRARY_PATH=./dir ./app`; inject/hook symbols before `libc` with `LD_PRELOAD=./hook.so ./app` (ignored by SUID binaries for security).
+  * **GOT (Global Offset Table, in `.data`/`.got.plt`):** Writable pointer table holding the resolved runtime addresses of imported functions. Under **lazy binding**, the first call jumps to `ld-linux` to resolve `puts` and patch the GOT entry; subsequent calls jump straight to `puts`. *(Full **RELRO** — **Rel**ocation **R**ead-**O**nly — resolves all GOT entries at startup and marks the GOT read-only.)*
+* **Runtime Plugin Loading (`dlopen` — **D**ynamic **L**ink **Open** / `dlsym` — **D**ynamic **L**ink **Sym**bol):** Programs can also load a `.so` on demand at runtime using `dlopen("./libplugin.so", RTLD_LAZY)` (*Run-Time Link Dynamic: Lazy*) and look up exported `.global` function pointers with `dlsym(handle, "my_func")`.
+* **Controlling Library Resolution:** Inspect dependencies with `ldd ./app`; override search paths with `LD_LIBRARY_PATH=./dir ./app`; inject/hook symbols before `libc` with `LD_PRELOAD=./hook.so ./app` (ignored by **SUID** (**S**et **U**ser **ID** upon execution) binaries for security).
 
 ### Pointers, Dereferencing & Indirection Chains
 In Intel syntax, square brackets `[...]` **dereference** a memory address (like `*ptr` in C). Without brackets, the operand is the register value or constant itself.
@@ -209,7 +209,7 @@ In Intel syntax, square brackets `[...]` **dereference** a memory address (like 
 * **`mov` vs. `lea` (Load Effective Address):**
   * `mov rax, [rbx + rcx*8 + 16]` computes the address and **loads 8 bytes from memory** into `rax`.
   * `lea rax, [rbx + rcx*8 + 16]` computes the exact same address and stores the **address itself** in `rax` without touching memory (like `&arr[i]` in C). Compilers also use `lea` as a fast three-operand arithmetic instruction that **does not alter `rflags`**.
-* **`rip`-Relative Addressing & Embedded Data (`.asciz`):**
+* **`rip`-Relative Addressing & Embedded Data (`.asciz` — **ASCII** + **Z**ero terminator):**
   * `rip` always points to the **next** instruction. Under PIE/ASLR, hardcoding a label's absolute address (`mov rdi, path`) fails.
   * Store null-terminated strings in `.rodata` (or after `exit`) using `.asciz`, then load their runtime address with **`lea`** (not `mov`, which reads the string's bytes instead of its address):
     ```asm
@@ -233,7 +233,7 @@ In Intel syntax, square brackets `[...]` **dereference** a memory address (like 
   mov [rax], ebx             # store lower 4 bytes (leaves rbx untouched)
   mov bh, [rax]              # load 1 byte into bh
   ```
-* **64-Bit Immediates (`movabs`):** Normal `mov` immediates max out at 32 bits (sign-extended to 64). Loading a full 64-bit constant uses `movabs` (e.g., `movabs rbx, 0x4847464544434241`). Read it just like `mov`.
+* **64-Bit Immediates (`movabs` — **Mov**e **Abs**olute):** Normal `mov` immediates max out at 32 bits (sign-extended to 64). Loading a full 64-bit constant uses `movabs` (e.g., `movabs rbx, 0x4847464544434241`). Read it just like `mov`.
 * **Immediate Writes to Memory:** Writing a constant directly to memory requires an explicit size qualifier (zero-padded to fit), otherwise the assembler rejects the instruction:
   * `BYTE PTR [addr]` (1 byte / 8 bits)
   * `WORD PTR [addr]` (2 bytes / 16 bits)
@@ -245,7 +245,7 @@ In Intel syntax, square brackets `[...]` **dereference** a memory address (like 
 
 ## 3. The Hardware Stack
 
-The stack is a LIFO region tracked by `rsp`. It holds program launch data, temporary values, local variables, and function return addresses.
+The stack is a **LIFO** (**L**ast-**I**n, **F**irst-**O**ut) region tracked by `rsp`. It holds program launch data, temporary values, local variables, and function return addresses.
 
 ### Downward Growth
 On x86-64, the stack grows toward **lower** addresses (`push` decrements `rsp`; `pop` increments it):
@@ -306,9 +306,9 @@ When a callee returns, `ret` only pops the return address and increments `rsp`�
 ### Reserving Frames, Initialization & The Red Zone
 * **Reserving & Initializing Your Own Frame:** Moving `rsp` left (`sub rsp, 256`) **does not give you zeroed memory**—those bytes still hold stale garbage from earlier code. Always initialize scratch buffers/tables (e.g., zeroing `[rsp]`..`[rsp + 255]`) before reading from them, and restore `rsp` (`add rsp, 256`) before `ret` so `ret` pops the real return address.
 * **The Red Zone (System V AMD64 ABI):** On x86-64 Linux, the 128 bytes immediately below `rsp` (`[rsp - 128]`..`[rsp - 1]`) are reserved as a **Red Zone** that signal handlers will not overwrite. **Leaf functions** (functions that make no `call`s) can store locals in `[rsp - 8]`, `[rsp - 16]`, etc., without adjusting `rsp` at all. *(Kernel code disables the Red Zone via `-mno-red-zone`, and any `call` immediately clobbers it.)*
-* **Stack Safety (Overflows, Canaries & NX):** Writing past the end of a local stack buffer overwrites **higher addresses**—first saved `rbp`, then the **saved return address** at `[rbp + 8]`, allowing control-flow hijacking on `ret`. Modern compilers and Linux defend against this with **Stack Canaries** (a random secret value checked before `ret`), **NX / `W^X`** (stack pages are `RW-`, never executable), and **ASLR**.
+* **Stack Safety (Overflows, Canaries & NX):** Writing past the end of a local stack buffer overwrites **higher addresses**—first saved `rbp`, then the **saved return address** at `[rbp + 8]`, allowing control-flow hijacking on `ret`. Modern compilers and Linux defend against this with **Stack Canaries** (a random secret value checked before `ret`), **NX** (**N**o-e**X**ecute) / **`W^X`** (**W**rite **XOR** e**X**ecute — stack pages are `RW-`, never executable), and **ASLR**.
 
-### Initial Process Stack Layout (`execve`), `argv`, `envp` & `auxv`
+### Initial Process Stack Layout (`execve`), `argv` (**Arg**ument **V**ector), `envp` (**Env**ironment **P**ointer) & `auxv` (**Aux**iliary **V**ector)
 Before jumping to `_start`, the kernel lays out launch metadata at the initial `rsp` and higher addresses. Both `argv[]` and `envp[]` are **NULL-pointer-terminated** arrays of 8-byte string pointers:
 
 ```text
@@ -445,7 +445,7 @@ Floating-point numbers are stored in `xmm` registers using **IEEE 754** scientif
 | :--- | :--- | :--- |
 | **Zero a register** | `xor eax, eax` | Anything XORed with itself is `0` (and 32-bit write clears upper 32 bits). |
 | **Even or odd** | `and rax, 1` or `test al, 1` | Checks bit 0 (LSB): `0` = even (`jz`), `1` = odd (`jnz`). Add `xor rax, 1` to return `1` for even, `0` for odd. |
-| **Mask bits (`LOBYTE`)** | `and rax, 0xff` | Keeps bits where the mask has `1`s (lowest 8 bits `0x00`–`0xff`) and clears the rest to `0`. |
+| **Mask bits (`LOBYTE` — **Lo**w **Byte**)** | `and rax, 0xff` | Keeps bits where the mask has `1`s (lowest 8 bits `0x00`–`0xff`) and clears the rest to `0`. |
 | **Extract 2nd byte (bits 8..15)** | `shr rax, 8; and rax, 0xff` | Shifts byte 1 down to bits `0..7`, then masks off everything above it. |
 | **Fast modulo by $2^n$** | `and rax, (2^n - 1)` or `al`/`ax` | `x % 256` is just `al` (or `and rax, 0xff`); `x % 65536` is `ax`—much faster than `div`. |
 | **Set specific bits** | `or al, 0x20` | Forces bit 5 to `1` while leaving all other bits unchanged. |
@@ -470,7 +470,7 @@ When reverse-engineering a binary that transforms input before a `cmp`, **work b
 * **Single-operand `mul rbx` (Unsigned 128-bit Multiply):** Multiplies `rax * rbx` and stores the full 128-bit product across `rdx:rax` (upper 64 bits in `rdx`, lower 64 bits in `rax`).
 * **`div` / `idiv` (Unsigned / Signed Divide):** Expects a **128-bit dividend** in `rdx:rax`:
   1. Load the 64-bit dividend into `rax`.
-  2. Clear `rdx` (`xor rdx, rdx`) for unsigned `div`, or sign-extend `rax` into `rdx` (`cqo`) for signed `idiv`. **Forgetting this leaves garbage in `rdx`, causing wrong results or `SIGFPE`.**
+  2. Clear `rdx` (`xor rdx, rdx`) for unsigned `div`, or sign-extend `rax` into `rdx` (`cqo`) for signed `idiv`. **Forgetting this leaves garbage in `rdx`, causing wrong results or `SIGFPE` (**Sig**nal: **F**loating-**P**oint **E**xception — historical name also used for integer divide-by-zero/overflow).**
   3. Load the divisor into a register (no immediates!) and execute `div rbx` (or `idiv rbx`): **quotient** → `rax`, **remainder** → `rdx`.
 
 ---
@@ -482,15 +482,15 @@ Before running or debugging a compiled binary, inspect its static layout on disk
 | Tool | Inspection Type | What It Reveals |
 | :--- | :--- | :--- |
 | **`file binary`** | Static | File format (ELF 64-bit), target CPU (x86-64), linking mode (static vs. dynamic), PIE status, and whether symbols are stripped. |
-| **`ldd binary`** | Static | Lists shared libraries (`.so`) required by a dynamically linked executable and their resolved paths. |
-| **`nm binary`** | Static | Lists defined and undefined symbols (functions, globals) in unstripped binaries or `.o`/`.so` files (`nm -D` for dynamic symbols). |
+| **`ldd binary`** (*List Dynamic Dependencies*) | Static | Lists shared libraries (`.so`) required by a dynamically linked executable and their resolved paths. |
+| **`nm binary`** (*Name List*) | Static | Lists defined and undefined symbols (functions, globals) in unstripped binaries or `.o`/`.so` files (`nm -D` for dynamic symbols). |
 | **`strings binary`** | Static | Printable ASCII/UTF-8 character sequences embedded in `.rodata` or `.data`. |
 | **`readelf -a binary`** | Static | ELF headers, program segments (`-l` shows `R`/`W`/`X` permissions and `GNU_STACK` NX), sections (`-S`), and dynamic relocations. |
 | **`objdump -d -M intel binary`** | Static | Disassembles `.text` into address, raw hex machine bytes (e.g., `0f 05` = `syscall`), and Intel-syntax assembly. *(Always pass `-M intel`!)* |
 | **`objdump -s -j .rodata binary`** | Static | Dumps the raw hex and ASCII contents of the `.rodata` section. |
-| **`xxd binary` / `hexdump -C`** | Static | Side-by-side raw hexadecimal and ASCII dump of any file or data buffer. |
-| **`strace ./binary`** | Dynamic | Traces every **Linux system call** in C-like `syscall(args) = ret` format (the initial `execve` is an artifact of `strace` launching the target). |
-| **`ltrace ./binary`** | Dynamic | Traces calls to shared **C library functions** (`printf`, `malloc`, `strcmp`) in dynamically linked binaries. |
+| **`xxd binary`** (*Hex Dump*) / **`hexdump -C`** | Static | Side-by-side raw hexadecimal and ASCII dump of any file or data buffer. |
+| **`strace ./binary`** (*System-call Trace*) | Dynamic | Traces every **Linux system call** in C-like `syscall(args) = ret` format (the initial `execve` is an artifact of `strace` launching the target). |
+| **`ltrace ./binary`** (*Library-call Trace*) | Dynamic | Traces calls to shared **C library functions** (`printf`, `malloc`, `strcmp`) in dynamically linked binaries. |
 
 ### Finding Hardcoded Strings & Data in `.rodata`
 Values checked by a program aren't always immediate operands inside instructions—hardcoded strings usually live in **`.rodata`**. Three ways to inspect them:
@@ -541,7 +541,7 @@ flowchart LR
 
 *(Because `syscall` overwrites `rcx` and `r11` in hardware, Linux syscalls use `r10` instead of `rcx` for the 4th argument.)*
 
-* **Raw Syscall Errors (`-errno`):** Unlike C library wrappers (which return `-1` and set thread-local `errno`), raw Linux syscalls return values between **`-1` and `-4095`** (`-errno`) directly in `rax` on failure—for example, `-2` (`-ENOENT`, file not found), `-9` (`-EBADF`, bad fd), `-13` (`-EACCES`, permission denied), `-14` (`-EFAULT`, bad pointer).
+* **Raw Syscall Errors (`-errno`):** Unlike C library wrappers (which return `-1` and set thread-local `errno`), raw Linux syscalls return values between **`-1` and `-4095`** (`-errno`) directly in `rax` on failure—for example, `-2` (`-ENOENT` — **E**rror: **No** such **Ent**ry), `-9` (`-EBADF` — **E**rror: **Bad** **F**ile descriptor), `-13` (`-EACCES` — **E**rror: **Acces**s denied), `-14` (`-EFAULT` — **E**rror: Bad address **Fault**).
 
 ### File Descriptors, Pipes & Chaining Syscalls
 Opening a file, pipe, or socket returns the lowest unused non-negative integer **file descriptor (`fd`)**, starting at `3`. Every process inherits three open descriptors:
@@ -569,11 +569,11 @@ Syscalls like `open` expect a **pointer** to a NUL-terminated string (`0x00` mar
 | **`write`** | `1` | `int fd` | `const char *buf` | `size_t count` | Returns bytes written (`< 0` on error) |
 | **`open`** | `2` | `const char *path` | `int flags` (`0`=`O_RDONLY`, `0x41`=`O_WRONLY\|O_CREAT`) | `umode_t mode` (`0777`=`0x1ff`) | Returns new `fd` (`< 0` on error) |
 | **`close`** | `3` | `int fd` | — | — | Returns `0` on success |
-| **`lseek`** | `8` | `int fd` | `off_t offset` | `int whence` (`0`=SET, `1`=CUR, `2`=END) | Returns resulting file offset |
+| **`lseek`** (*Long Seek*) | `8` | `int fd` | `off_t offset` | `int whence` (`0`=SET, `1`=CUR, `2`=END) | Repositions file offset (named for 32-bit `long` replacing 16-bit `seek`); returns new offset |
 | **`mmap`** | `9` | `void *addr` (`0`=auto) | `size_t len` | `int prot` (`1`=R, `2`=W, `4`=X) | `r10`=`flags` (`0x22`=PRIV\|ANON), `r8`=`fd` (`-1`), `r9`=`off` → returns mapped address |
 | **`mprotect`** | `10` | `void *addr` (page-aligned) | `size_t len` | `int prot` (`R\|W\|X`) | Changes page permissions; returns `0` |
 | **`munmap`** | `11` | `void *addr` | `size_t len` | — | Unmaps memory region; returns `0` |
-| **`brk`** | `12` | `void *addr` (`0`=query) | — | — | Moves heap program break; returns current break |
+| **`brk`** (*Program Break*) | `12` | `void *addr` (`0`=query) | — | — | Moves heap program break; returns current break |
 | **`pipe`** | `22` | `int pipefd[2]` | — | — | Creates read/write pipe pair; returns `0` |
 | **`dup2`** | `33` | `int oldfd` | `int newfd` | — | Duplicates `oldfd` onto `newfd`; returns `newfd` |
 | **`alarm`** | `37` | `unsigned int secs` | — | — | Sends `SIGALRM` after `secs` seconds |
@@ -583,7 +583,7 @@ Syscalls like `open` expect a **pointer** to a NUL-terminated string (`0x00` mar
 | **`bind`** | `49` | `int sockfd` | `const struct sockaddr *addr` | `socklen_t addrlen` (`16`) | Returns `0` on success |
 | **`listen`** | `50` | `int sockfd` | `int backlog` | — | Returns `0` on success |
 | **`fork`** | `57` | — | — | — | Returns `0` in child; child PID in parent |
-| **`execve`** | `59` | `const char *path` | `char *const argv[]` | `char *const envp[]` | Replaces process image (does not return on success) |
+| **`execve`** (*Exec + Vector + Env*) | `59` | `const char *path` | `char *const argv[]` | `char *const envp[]` | Replaces process image (`v`=`argv[]`, `e`=`envp[]`); does not return on success |
 | **`exit`** | `60` | `int status` | — | — | Terminates process immediately |
 | **`wait4`** | `61` | `pid_t pid` (`-1`=any) | `int *wstatus` | `int options` (`0`) | `r10`=`rusage` (`0`) → returns reaped child PID |
 | **`kill`** | `62` | `pid_t pid` | `int sig` (`9`=KILL, `15`=TERM) | — | Sends signal to process; returns `0` |
@@ -653,7 +653,7 @@ jmp rax                          # Indirect jump to that case
 
 * **Little-Endian (x86-64 Host Byte Order):** **Least significant byte (LSB)** at the lowest address (`0x12345678` → `78 56 34 12`).
 * **Big-Endian (Network Byte Order):** **Most significant byte (MSB)** at the lowest address (`0x12345678` → `12 34 56 78`). Required by TCP/IP headers (IPv4 addresses, TCP ports).
-* **Byte-Swapping:** In C, convert between host and network byte order with `htons`/`ntohs` (16-bit) and `htonl`/`ntohl` (32-bit). In x86-64 assembly, **`bswap eax`** / **`bswap rax`** reverses all 4 or 8 bytes in a single instruction (use `rol ax, 8` or `xchg ah, al` for 16-bit).
+* **Byte-Swapping:** In C, convert between host and network byte order with `htons`/`ntohs` (**H**ost-**to**-**N**etwork **S**hort, 16-bit) and `htonl`/`ntohl` (**L**ong, 32-bit). In x86-64 assembly, **`bswap eax`** (**B**yte **Swap**) / **`bswap rax`** reverses all 4 or 8 bytes in a single instruction (use `rol ax, 8` or `xchg ah, al` for 16-bit).
 
 ### Why Little-Endian?
 * **ALU Arithmetic:** Multi-byte addition and carries naturally start at the lowest byte and propagate upward.
@@ -707,10 +707,10 @@ The bytes never moved—the CPU simply treats `[rdi+0]` (`0x41`) as the least si
 
 * **Zero Extension (`movzx`):** Copies a smaller unsigned integer into a wider register and fills upper bits with `0` (e.g., `movzx eax, BYTE PTR [rdi]` turns `0x7f` into `0x000000000000007f`).
 * **Sign Extension (`movsx` / `movsxd`):** Copies a smaller signed two's-complement integer into a wider register and replicates its sign bit across upper bits so negative values stay negative (`movsx rax, BYTE PTR [rdi]` turns `-1` (`0xff`) into `0xffffffffffffffff`; `movsxd rax, eax` sign-extends 32-bit to 64-bit).
-* **Accumulator Sign Extension (`cdq` / `cqo`):** `cdq` sign-extends `eax` into `edx:eax`; `cqo` sign-extends `rax` into `rdx:rax` (required right before signed `idiv`).
+* **Accumulator Sign Extension (`cdq` — **C**onvert **D**word to **Q**word / `cqo` — **C**onvert **Q**word to **O**ctword):** `cdq` sign-extends `eax` into `edx:eax`; `cqo` sign-extends `rax` into `rdx:rax` (required right before signed `idiv`).
 * **Conditional Move (`cmovcc`):** Copies a register only if a flag condition holds (e.g., `cmovg rax, rbx`), avoiding branch-misprediction stalls.
 * **Atomic Swap (`xchg`):** Swaps two registers (`xchg rax, rbx`) or a register and memory (`xchg [rdi], rax`, implicitly atomic with a hardware bus `LOCK`).
-* **Hardware String Primitives (`rep` family):** Clear the Direction Flag with `cld` beforehand so pointers increment upward:
+* **Hardware String Primitives (`rep` — **Rep**eat family):** Clear the Direction Flag with `cld` (**Cl**ear **D**irection Flag) beforehand so pointers increment upward:
   * `rep movsb`: copies `rcx` bytes from `[rsi]` to `[rdi]` (hardware `memcpy`).
   * `rep stosb`: fills `rcx` bytes at `[rdi]` with `al` (hardware `memset`).
   * `repz cmpsb`: compares up to `rcx` bytes at `[rsi]` and `[rdi]` while equal (hardware `memcmp`).
@@ -720,7 +720,7 @@ The bytes never moved—the CPU simply treats `[rdi+0]` (`0x41`) as the least si
 
 ## 10. Subroutines & System V AMD64 Calling Convention
 
-Linux on x86-64 enforces the **System V AMD64 ABI** so C code, shared libraries, and assembly interoperate cleanly:
+Linux on x86-64 enforces the **System V AMD64 ABI** (**A**pplication **B**inary **I**nterface) so C code, shared libraries, and assembly interoperate cleanly:
 
 ### How `call`, `ret` & `leave` Work
 * **`call target`:** Pushes the next instruction's address (`rip`) onto the stack (`sub rsp, 8; mov [rsp], next_rip`) and jumps to `target`.
@@ -734,7 +734,7 @@ Linux on x86-64 enforces the **System V AMD64 ABI** so C code, shared libraries,
 * **Integer Return Value:** **`rax`** (plus `rdx` for 128-bit values).
 * **Caller-Saved (Volatile):** `rax`, `rdi`, `rsi`, `rdx`, `rcx`, `r8`–`r11`, `xmm0`–`xmm15`. Callee may overwrite freely; caller must `push`/`pop` around `call` if needed.
 * **Callee-Saved (Non-Volatile):** `rbx`, `rbp`, `rsp`, `r12`–`r15`. Callee must save in its prologue and restore before `ret`.
-* **Why 16-Byte Stack Alignment Matters:** Immediately before `call`, `rsp` must be 16-byte aligned (`rsp % 16 == 0`). Because `call` pushes an 8-byte return address, `rsp % 16 == 8` on entry; `push rbp` restores 16-byte alignment. Violating this causes `SIGSEGV` inside `libc` functions (like `printf`) that execute aligned 16-byte SSE instructions (`movaps`).
+* **Why 16-Byte Stack Alignment Matters:** Immediately before `call`, `rsp` must be 16-byte aligned (`rsp % 16 == 0`). Because `call` pushes an 8-byte return address, `rsp % 16 == 8` on entry; `push rbp` restores 16-byte alignment. Violating this causes `SIGSEGV` inside `libc` functions (like `printf`) that execute aligned 16-byte SSE instructions (`movaps` — **Mov**e **A**ligned **P**acked **S**ingle-precision).
 * **Frame Pointer Omission (`-fomit-frame-pointer`):** Optimized C code often skips `push rbp; mov rbp, rsp` (especially in leaf functions), addressing locals directly off `rsp` and freeing `rbp` as an extra callee-saved register.
 
 ### Callbacks (Function Pointers) & Register Contention
@@ -813,7 +813,7 @@ ASCII maps 128 characters to 7-bit values (`0x00`–`0x7F`, stored in 1 byte; re
 * **Bytes ≠ Characters:** In assembly/C, `strlen` and `write` count **bytes**, not visual characters (`"😀"` is 1 character but **4 bytes**).
 * **UTF-16 / UTF-32 & BOM:** Windows APIs and Java/JS internally use **UTF-16** (2 or 4 bytes per code point; endian-dependent, sometimes prefixed with a Byte Order Mark `0xFEFF`); **UTF-32** uses a fixed 4 bytes per code point.
 
-### Signed `atoi` & `itoa` Design Patterns
+### Signed `atoi` (**A**SCII **to** **I**nteger) & `itoa` (**I**nteger **to** **A**SCII) Design Patterns
 * **One-Shot Non-Digit Check (`atoi`):** Subtract `'0'` (`0x30`) from the byte and test `cmp cl, 9; ja done`. Under unsigned wraparound, anything below `'0'` (including `0x00`, spaces, and punctuation) becomes a huge unsigned byte (`> 9`), so one unsigned `ja` catches *every* non-digit.
 * **Handling Negative Signs:**
   * In **`atoi`**: if `[rdi] == '-'` (`0x2d`), set a sign flag, `inc rdi`, parse digits, then `neg rax` at the end.
@@ -954,7 +954,7 @@ A `printf`-style formatter tracks **two cursors**: the current byte pointer insi
 ### Asynchronous Signals & Process Lifecycle
 * **Signals:** Software interrupts delivered by the kernel (`SIGSEGV`, `SIGINT`, `SIGCHLD`, `SIGALRM`, `SIGKILL`). Handlers registered via `rt_sigaction` receive a `ucontext` register snapshot and return via `rt_sigreturn` (`rax = 15`).
 * **`fork()` & Copy-on-Write (CoW):** `fork()` (`rax = 57`) clones the calling process by sharing read-only page tables and duplicating a 4 KiB page only when either process writes to it.
-* **`execve()` Image Replacement:** Replaces the current process's memory (`.text`, heap, stack) with a new executable while keeping the **same PID** and open file descriptors (unless marked `O_CLOEXEC`).
+* **`execve()` Image Replacement:** Replaces the current process's memory (`.text`, heap, stack) with a new executable while keeping the **same PID** and open file descriptors (unless marked `O_CLOEXEC` (**O**pen: **Clo**se-on-**Exec**)).
 * **Zombies & Orphans:** A terminated child remains a **zombie (`Z`)** in the process table until its parent calls `wait4()` (`rax = 61`) to reap its exit status. If a parent exits first, its running children become **orphans** and are reparented to PID 1 (`init`/`systemd`), which reaps them automatically.
 
 ### Building Executables & Shared Libraries (`.so`)
@@ -1043,7 +1043,7 @@ Put reusable GDB commands in a file (`script.gdb`) and run `gdb -x script.gdb ./
 
 ## 13. POSIX Sockets & Multi-Process HTTP Server
 
-Linux exposes TCP/IP connections via the **BSD/POSIX socket API** as standard file descriptors (`read`, `write`, `close`).
+Linux exposes TCP/IP connections via the **BSD/POSIX** (**P**ortable **O**perating **S**ystem **I**nterface) **socket API** as standard file descriptors (`read`, `write`, `close`).
 
 ### Server Socket Lifecycle & Concurrency Models
 
@@ -1078,7 +1078,7 @@ flowchart TD
    * Bytes `2..3`: `sin_port` = `0x5000` (Port `80` in **big-endian network byte order**, `0x0050` swapped → bytes `00 50`)
    * Bytes `4..7`: `sin_addr` = `0x00000000` (`0.0.0.0` / `INADDR_ANY`)
    * Bytes `8..15`: `sin_zero` = `0` (8 bytes of padding)
-   *(Production tip: call `setsockopt` with `SO_REUSEADDR` before `bind` to avoid `EADDRINUSE` when restarting a server while old sockets are in `TIME_WAIT`.)*
+   *(Production tip: call `setsockopt` with `SO_REUSEADDR` (**S**ocket **O**ption: **Reuse** **Addr**ess) before `bind` to avoid `EADDRINUSE` (**E**rror: **Addr**ess **In** **Use**) when restarting a server while old sockets are in `TIME_WAIT`.)*
 3. **`listen(server_fd, backlog)` (`rax = 50`):** Marks the socket passive to queue incoming TCP handshakes.
 4. **`accept(server_fd, NULL, NULL)` (`rax = 43`):** Blocks until a client connects and returns a dedicated **`client_fd`**.
 5. **Concurrency Models:**
@@ -1282,3 +1282,137 @@ child_exit:
     mov rax, 60                     # SYS_exit (60)
     syscall
 ```
+
+---
+
+## 14. Cryptic Acronyms, Mnemonics & Etymology Glossary
+
+> Companion reference for Sections 1–13 of `x86_64_systems_programming_notes-v3.md`, decoding every cryptic abbreviation, legacy Unix name, assembly mnemonic, syscall, signal, and flag used in the notes.
+
+---
+
+### Section 1–2: CPU, Virtual Memory, ELF & Dynamic Linking
+
+| Term | Stands For | Why It's Named That / What It Means |
+| :--- | :--- | :--- |
+| **`ALU`** | **A**rithmetic **L**ogic **U**nit | CPU circuit that executes integer arithmetic (`add`, `sub`) and bitwise logic (`and`, `or`, `xor`). |
+| **`SIMD`** | **S**ingle **I**nstruction, **M**ultiple **D**ata | Hardware vectorization where one instruction operates on multiple values packed into one register. |
+| **`XMM` / `YMM` / `ZMM`** | e**X**tended **MM**X (then **Y**, **Z**) | 128-bit (`xmm`, SSE), 256-bit (`ymm`, AVX), and 512-bit (`zmm`, AVX-512) vector registers. `Y` and `Z` simply follow `X` alphabetically. |
+| **`SSE` / `AVX`** | **S**treaming **S**IMD **E**xtensions / **A**dvanced **V**ector **E**xtensions | Successive generations of x86 vector/floating-point instruction sets. |
+| **`QWORD` / `DWORD` / `WORD`** | **Q**uad / **D**ouble / **Word** | On x86, a legacy `WORD` is **16 bits** (from the 8086), so `DWORD` = 32 bits and `QWORD` = 64 bits. |
+| **`MMU`** | **M**emory **M**anagement **U**nit | CPU hardware that translates virtual addresses to physical RAM via page tables and enforces `R`/`W`/`X` permissions. |
+| **`TLB`** | **T**ranslation **L**ookaside **B**uffer | High-speed hardware cache inside the MMU storing recent virtual-to-physical page translations. |
+| **`ELF`** | **E**xecutable and **L**inkable **F**ormat | Standard Linux binary format for executables, `.o` object files, `.so` shared libraries, and core dumps. |
+| **`.text`** | Program **Text** (machine code) | Early computing term for compiled instructions (mapped `R-X`). |
+| **`.rodata`** | **R**ead-**O**nly **Data** | String literals and constant tables (mapped `R--`). |
+| **`.bss`** | **B**lock **S**tarted by **S**ymbol | 1950s IBM 704 assembler directive; today holds uninitialized/zero-filled globals (0 bytes on disk, `RW-` in RAM). |
+| **`.so`** | **S**hared **O**bject | Linux dynamically linked library (like `.dll` on Windows). |
+| **`PIC` / `PIE`** | **P**osition-**I**ndependent **C**ode / **E**xecutable | Code using `rip`-relative addressing so it can load at any virtual address. |
+| **`ASLR`** | **A**ddress **S**pace **L**ayout **R**andomization | Kernel defense that randomizes code, stack, heap, and library base addresses on every run. |
+| **`PLT` / `GOT`** | **P**rocedure **L**inkage **T**able / **G**lobal **O**ffset **T**able | Stub code (`PLT`) + writable pointer table (`GOT`) that let PIE binaries call shared-library functions resolved at runtime. |
+| **`RELRO`** | **Rel**ocation **R**ead-**O**nly | Hardening mode (`Full RELRO`) that resolves all GOT entries at startup and marks the GOT read-only to prevent hijacking. |
+| **`dlopen` / `dlsym`** | **D**ynamic **L**ink **Open** / **Sym**bol | Runtime APIs to load a `.so` plugin on demand and look up a function pointer by name. |
+| **`RTLD_LAZY`** | **R**un-**T**ime **L**ink **D**ynamic: **Lazy** | `dlopen` flag telling the loader to resolve symbols only when first called instead of upfront. |
+| **`LD_PRELOAD`** | **L**oa**d**er **Preload** | Environment variable forcing `ld-linux` to load a custom `.so` before `libc` to hook/override symbols. |
+| **`SUID`** | **S**et **U**ser **ID** (upon execution) | File permission bit that runs a binary with its owner's privileges (e.g., `root`); dropped when attaching `gdb`/`strace`. |
+| **`.asciz`** | **ASCII** + **Z**ero terminator | Assembler directive that emits ASCII bytes followed by a trailing `0x00` (`'\0'`). |
+| **`lea`** | **L**oad **E**ffective **A**ddress | Computes `[base + idx*scale + disp]` and stores the *address* itself without reading RAM. |
+| **`movabs`** | **Mov**e **Abs**olute (64-bit immediate) | Loads a full 64-bit constant into a register (normal `mov` immediates max out at 32-bit sign-extended). |
+
+---
+
+### Section 3: The Hardware Stack & Process Startup
+
+| Term | Stands For | Why It's Named That / What It Means |
+| :--- | :--- | :--- |
+| **`LIFO`** | **L**ast-**I**n, **F**irst-**O**ut | Stack ordering: the most recently `push`ed value is the first one `pop`ped. |
+| **`NX` / `W^X`** | **N**o-e**X**ecute / **W**rite **XOR** e**X**ecute | Hardware/OS policy ensuring a memory page (like the stack) is never both writable and executable at the same time. |
+| **`argc` / `argv`** | **Arg**ument **C**ount / **Arg**ument **V**ector | Number of CLI arguments and the `NULL`-terminated array of pointers to those argument strings. |
+| **`envp`** | **Env**ironment **P**ointer | `NULL`-terminated array of pointers to `"NAME=VALUE"` environment strings. |
+| **`auxv`** | **Aux**iliary **V**ector | Array of `(type, value)` metadata pairs placed on the initial stack by the kernel (e.g., `AT_RANDOM` for stack canaries, `AT_ENTRY` for `_start`). |
+| **`AT_*`** | **A**uxiliary **T**ype | Prefix for `auxv[]` entry keys (`AT_RANDOM`, `AT_ENTRY`, `AT_PAGESZ`). |
+
+---
+
+### Section 4–5: Data Representation, Arithmetic & Binary Inspection
+
+| Term | Stands For | Why It's Named That / What It Means |
+| :--- | :--- | :--- |
+| **`MSB` / `LSB`** | **M**ost / **L**east **S**ignificant **B**it (or **B**yte) | Highest-weight bit/byte (sign bit in two's complement) vs. lowest-weight bit/byte (bit 0 = even/odd). |
+| **`LOBYTE`** | **Lo**w **Byte** | The lowest 8 bits (`0x00`–`0xFF`) of a value, extracted via `and rax, 0xff` or `al`. |
+| **`IEEE 754`** | **I**nstitute of **E**lectrical and **E**lectronics **E**ngineers Standard **754** | Universal binary representation for `float` (32-bit) and `double` (64-bit), including `±∞` and `NaN` (**N**ot **a** **N**umber). |
+| **`movss` / `movsd`** | **Mov**e **S**calar **S**ingle / **S**calar **D**ouble | Move a single 32-bit `float` (`ss`) or 64-bit `double` (`sd`) in `xmm` registers. |
+| **`ucomisd`** | **U**nordered **Com**pare Scalar **I**nteger-flags **S**calar **D**ouble | Compares two 64-bit doubles and sets `ZF`/`CF` in `rflags` (handles `NaN` without raising an exception). |
+| **`cvtsi2sd` / `cvttsd2si`** | **C**on**v**er**t** **S**igned **I**nt **to** **S**calar **D**ouble (and **T**runcated reverse) | Converts between integer registers and `xmm` doubles (`tt` = truncate toward zero). |
+| **`shl` / `shr` / `sar`** | **Sh**ift **L**eft / **Sh**ift **R**ight / **S**hift **A**rithmetic **R**ight | Bit shifts: `shr` fills `0`s on the left (unsigned); `sar` copies the sign bit (signed). |
+| **`rol` / `ror`** | **Ro**tate **L**eft / **Ro**tate **R**ight | Circular bit shifts that wrap shifted-out bits back into the opposite end. |
+| **`imul` / `idiv`** | **I**nteger (Signed) **Mul**tiply / **Div**ide | Signed variants of `mul` and `div`. |
+| **`SIGFPE`** | **Sig**nal: **F**loating-**P**oint **E**xception | Historical name for arithmetic trap signal `8`—also raised on **integer** divide-by-zero or `div`/`idiv` quotient overflow! |
+| **`ldd`** | **L**ist **D**ynamic **D**ependencies | Prints the `.so` shared libraries required by an executable. |
+| **`nm`** | **N**a**m**e list | Lists symbol names (functions, globals) in an ELF object or binary. |
+| **`xxd`** | He**x** **D**ump | Creates a side-by-side hex + ASCII dump of a file. |
+| **`strace` / `ltrace`** | **S**ystem-call **Trace** / **L**ibrary-call **Trace** | Dynamically trace kernel syscalls (`strace`) vs. shared-library C calls (`ltrace`). |
+
+---
+
+### Section 6–7: Linux Syscalls, Error Codes & Control Flow
+
+| Term | Stands For | Why It's Named That / What It Means |
+| :--- | :--- | :--- |
+| **`fd`** | **F**ile **D**escriptor | Small non-negative integer (`0`=`stdin`, `1`=`stdout`, `2`=`stderr`, `3+`=opened files/sockets). |
+| **`lseek`** | **L**ong **Seek** | Repositions a file offset. Renamed from 16-bit `seek()` when 32-bit `long` offsets were introduced in Version 7 Unix. |
+| **`mmap` / `munmap` / `mprotect`** | **M**emory **Map** / **Unmap** / **Protect** | Map virtual pages, unmap them, or change their `R`/`W`/`X` permissions. |
+| **`brk`** | Program **Br**ea**k** | Moves the end address of the process's heap data segment. |
+| **`dup2`** | **Dup**licate (version **2**) | Duplicates `oldfd` onto a specific target `newfd` (used for shell redirection and pipes). |
+| **`execve`** | **Exec**ute (**v**ector args, **e**nvironment) | Replaces the current process image; `v` = `argv[]` array, `e` = `envp[]` array. |
+| **`wait4`** | **Wait** (**4** arguments) | Reaps a terminated child process and optionally collects resource usage (`rusage`). |
+| **`ENOENT`** | **E**rror: **No** such **Ent**ry (file/dir) | `-2`: Path does not exist. |
+| **`EBADF`** | **E**rror: **Bad** **F**ile descriptor | `-9`: File descriptor is invalid or not open for that operation. |
+| **`EACCES`** | **E**rror: **Acces**s denied | `-13`: Permission denied (missing the second `s` from early Unix 6-char identifier limits). |
+| **`EFAULT`** | **E**rror: Bad address (**Fault**) | `-14`: Pointer passed to the kernel points to unmapped/invalid memory. |
+| **`O_RDONLY` / `O_WRONLY` / `O_CREAT`** | **O**pen: **R**ea**d**-**Only** / **Wr**ite-**Only** / **Creat**e | Bitmask flags for `open()` (`O_CREAT` drops the `e` for the same historical Unix length limit). |
+| **`ZF` / `SF` / `CF` / `OF`** | **Z**ero / **S**ign / **C**arry / **O**verflow **F**lag | Status bits in `rflags` tested by conditional jumps. |
+| **`nop`** | **No** **Op**eration | 1-byte instruction (`0x90`) that does nothing except advance `rip` (used for padding/alignment). |
+| **`setcc`** | **Set** byte on **C**ondition **C**ode | Family of instructions (`setz`, `setnz`, etc.) that write `1` or `0` into an 8-bit register based on `rflags` without branching. |
+| **`ja`/`jb` vs. `jg`/`jl`** | **J**ump **A**bove/**B**elow vs. **G**reater/**L**ess | `a`/`b` = **unsigned** comparisons (`CF`); `g`/`l` = **signed** comparisons (`SF`/`OF`). |
+
+---
+
+### Section 8–11: Endianness, String Primitives, ABI & Text Encoding
+
+| Term | Stands For | Why It's Named That / What It Means |
+| :--- | :--- | :--- |
+| **`htons` / `ntohs`** | **H**ost-**to**-**N**etwork **S**hort (and reverse) | Swaps 16-bit integers (TCP/UDP ports) between x86 little-endian and network big-endian (`htonl`/`ntohl` = 32-bit **L**ong). |
+| **`bswap`** | **B**yte **Swap** | Single instruction that reverses byte order of a 32-bit or 64-bit register. |
+| **`movzx` / `movsx` / `movsxd`** | **Mov**e **Z**ero-e**x**tend / **S**ign-e**x**tend (**D**word) | Widen smaller integers into larger registers (`movsxd` specifically sign-extends 32-bit to 64-bit). |
+| **`cdq` / `cqo`** | **C**onvert **D**word to **Q**word / **Q**word to **O**ctword | Sign-extends `eax`→`edx:eax` or `rax`→`rdx:rax` right before signed `idiv`. |
+| **`cmovcc`** | **C**onditional **Mov**e on **C**ondition **C**ode | Moves a register only if a flag condition holds, avoiding branch mispredictions. |
+| **`xchg`** | e**Xch**an**g**e | Swaps two values (implicitly atomic with a bus `LOCK` when one operand is memory). |
+| **`cld`** | **Cl**ear **D**irection Flag | Sets `DF = 0` so hardware string instructions increment pointers upward. |
+| **`rep movsb` / `stosb`** | **Rep**eat **Mov**e / **Sto**re **S**tring **B**yte | Hardware `memcpy` (`movsb`) and `memset` (`stosb`) looping `rcx` times. |
+| **`repz cmpsb` / `repnz scasb`** | **Rep**eat while **Z**ero **C**o**mp**are / **N**ot **Z**ero **Sca**n **S**tring **B**yte | Hardware `memcmp` (`cmpsb`) and `strlen`/`memchr` (`scasb`). |
+| **`ABI`** | **A**pplication **B**inary **I**nterface | Calling conventions, register ownership, and stack alignment rules (Linux x86-64 uses **System V AMD64 ABI**). |
+| **`movaps`** | **Mov**e **A**ligned **P**acked **S**ingle-precision | 16-byte SSE move that requires 16-byte memory alignment—the reason misaligned `rsp` crashes `printf` with `SIGSEGV`. |
+| **`ASCII`** | **A**merican **S**tandard **C**ode for **I**nformation **I**nterchange | 7-bit character encoding (`0x00`–`0x7F`). |
+| **`UTF-8` / `BOM`** | **U**nicode **T**ransformation **F**ormat (8-bit) / **B**yte **O**rder **M**ark | Variable-width Unicode encoding (`UTF-8`); optional `0xFEFF` header (`BOM`) used by UTF-16 to signal endianness. |
+| **`atoi` / `itoa`** | **A**SCII **to** **I**nteger / **I**nteger **to** **A**SCII | Classic C/systems functions for parsing decimal strings into integers and formatting integers back to strings. |
+
+---
+
+### Section 12–13: Signals, Processes, GDB & POSIX Sockets
+
+| Term | Stands For | Why It's Named That / What It Means |
+| :--- | :--- | :--- |
+| **`SIGSEGV` / `SIGINT` / `SIGCHLD` / `SIGALRM` / `SIGKILL` / `SIGTRAP`** | **Sig**nal: **Seg**mentation **V**iolation / **Int**errupt (`Ctrl+C`) / **Ch**i**ld** exited / **Al**a**rm** timer / **Kill** (unblockable) / **Trap** (`int3` breakpoint) | Kernel-delivered asynchronous software interrupts. |
+| **`rt_sigaction` / `rt_sigreturn`** | **R**eal-**T**ime **Sig**nal **Action** / **Return** | Modern Linux syscalls for registering signal handlers and restoring the saved `ucontext` (**U**ser **Context** register snapshot). |
+| **`CoW`** | **C**opy-**o**n-**W**rite | `fork()` optimization: parent and child share read-only physical pages until one writes, triggering a lazy copy. |
+| **`O_CLOEXEC`** | **O**pen: **Clo**se-on-**Exec** | Flag that automatically closes a file descriptor when `execve()` runs so child programs don't inherit leaked fds. |
+| **`int3`** | **Int**errupt **3** (opcode `0xCC`) | 1-byte software breakpoint instruction that raises `SIGTRAP` to pause execution for GDB. |
+| **`GDB` / `TUI`** | **G**NU **D**ebugger / **T**ext **U**ser **I**nterface | Debugger and its split-pane terminal UI (`layout asm`, `layout regs`). |
+| **`POSIX`** | **P**ortable **O**perating **S**ystem **I**nterface (for Uni**x**) | Standard defining Unix/Linux APIs like sockets, file descriptors, and signals. |
+| **`AF_INET`** | **A**ddress **F**amily: **I**nter**net** (IPv4) | Socket domain constant (`2`) for IPv4 networking. |
+| **`SOCK_STREAM`** | **Sock**et: **Stream** | Socket type constant (`1`) for reliable, byte-stream TCP connections. |
+| **`sockaddr_in`** | **Sock**et **Addr**ess (**In**ternet / IPv4) | 16-byte struct with fields `sin_family` (**S**ockaddr **In**ternet family), `sin_port`, `sin_addr`, and `sin_zero` padding. |
+| **`INADDR_ANY`** | **In**ternet **Addr**ess: **Any** (`0.0.0.0`) | Binds a server socket to all available local network interfaces. |
+| **`SO_REUSEADDR`** | **S**ocket **O**ption: **Reuse** **Addr**ess | `setsockopt` flag allowing a restarted server to immediately rebind a port still stuck in TCP `TIME_WAIT`. |
+| **`EADDRINUSE`** | **E**rror: **Addr**ess **In** **Use** | Error returned by `bind()` when another socket (or a `TIME_WAIT` socket) still holds that IP/port. |
