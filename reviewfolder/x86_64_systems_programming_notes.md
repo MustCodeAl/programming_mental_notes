@@ -45,18 +45,18 @@ x86-64 provides **16 general-purpose 64-bit integer registers**, **16 SIMD/float
 For backward compatibility with 32-bit, 16-bit, and 8-bit code, you can read or write smaller portions ("slices") of any 64-bit register directly:
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
+%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
-    subgraph RAX ["rax — 64-bit QWORD (bits 63..0)"]
+    subgraph RAX ["rax — 64-bit QWORD (bits 63..0) · Example: 0x1122334455667788"]
         direction LR
-        U32("<b>bits 63..32</b><br/>Upper 32 bits<br/>Zeroed on 32-bit write")
-        subgraph EAX ["eax — 32-bit DWORD (bits 31..0)"]
+        U32("<b>Upper 32 bits (63..32)</b><br/>0x11223344<br/>Auto-zeroed on 32-bit write")
+        subgraph EAX ["eax — 32-bit DWORD (bits 31..0) · 0x55667788"]
             direction LR
-            U16("<b>bits 31..16</b><br/>Upper 16 bits<br/>Untouched by ax/al")
-            subgraph AX ["ax — 16-bit WORD (bits 15..0)"]
+            U16("<b>Bits 31..16</b><br/>0x5566<br/>Untouched by ax / al")
+            subgraph AX ["ax — 16-bit WORD (bits 15..0) · 0x7788"]
                 direction LR
-                AH("<b>ah</b><br/>High byte<br/>bits 15..8")
-                AL("<b>al</b><br/>Low byte<br/>bits 7..0")
+                AH("<b>ah (High Byte)</b><br/>bits 15..8<br/>0x77")
+                AL("<b>al (Low Byte)</b><br/>bits 7..0<br/>0x88")
             end
         end
     end
@@ -178,19 +178,26 @@ flowchart LR
 ### Linking, Shared Libraries (`.so`), PIC/PIE & PLT/GOT
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
+%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
-    SRC("<b>.c / .s</b><br/>Source code")
-    ASM("<b>as</b><br/>Assembler")
-    OBJ("<b>.o</b><br/>Object file")
-    LD("<b>ld</b><br/>Linker")
-    EXEC("<b>ELF Executable</b><br/>Entry: _start")
-    SO("<b>.so (PIC)</b><br/>Shared library")
+    subgraph BUILD ["Build Time (Compile → Assemble → Link)"]
+        direction LR
+        SRC("<b>.c / .s</b><br/>Source code")
+        ASM("<b>as</b><br/>Assembler<br/>Machine code")
+        OBJ("<b>.o</b><br/>Object file<br/>Unresolved syms")
+        LD("<b>ld</b><br/>Linker<br/>Resolves & lays out")
+        SRC --> ASM --> OBJ --> LD
+    end
 
-    SRC --> ASM --> OBJ --> LD
+    subgraph OUTPUT ["Runtime Artifacts (Loaded by Kernel / ld-linux)"]
+        direction LR
+        EXEC("<b>ELF Executable</b><br/>Entry: _start<br/>Calls puts@plt")
+        SO("<b>.so (PIC)</b><br/>Shared library<br/>e.g. libc.so.6")
+        EXEC -. "PLT → GOT → ld-linux / dlopen()" .-> SO
+    end
+
     LD --> EXEC
     LD --> SO
-    EXEC -. "ld-linux / dlopen()" .-> SO
 
     classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
     classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
@@ -204,9 +211,8 @@ flowchart LR
     class OBJ,SO shared
     class LD trans
     class EXEC focal
-    linkStyle 3 stroke:#b34712,stroke-width:2px
-    linkStyle 4 stroke:#8b5cf6,stroke-width:2px
-    linkStyle 5 stroke:#8b5cf6,stroke-width:1.5px,stroke-dasharray: 5 5
+    style BUILD fill:#ffffff,stroke:#cbd5e1,stroke-width:1.5px,color:#475569
+    style OUTPUT fill:#f8fafc,stroke:#8b5cf6,stroke-width:1.5px,stroke-dasharray: 5 5,color:#4c1d95
 ```
 
 * **Static vs. Dynamic Linking:**
@@ -301,13 +307,15 @@ smaller addresses                                      larger addresses
 ```
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
+%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
-    STALE("<b>[rsp - 0x40] .. [rsp - 0x08]</b><br/>Negative offsets<br/>Stale frame / Red Zone")
-    RET("<b>[rsp + 0x00]</b><br/>Current stack top<br/>Return address")
-    CALLER("<b>[rsp + 0x08] .. [rsp + 0x40]+</b><br/>Positive offsets<br/>Caller's locals")
-
-    STALE --- RET --- CALLER
+    subgraph NUMLINE ["Stack Memory Number Line:  push / sub rsp (Left ◄──)   |   (──► Right) pop / add rsp"]
+        direction LR
+        STALE("<b>[rsp - 0x40] .. [rsp - 0x08]</b><br/>Negative offsets<br/>Stale callee frame / 128B Red Zone")
+        RET("<b>[rsp + 0x00]</b><br/>Current stack top (rsp)<br/>Return address pushed by call")
+        CALLER("<b>[rsp + 0x08] .. [rsp + 0x40]+</b><br/>Positive offsets<br/>Caller's local variables & outer frames")
+        STALE --- RET --- CALLER
+    end
 
     classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
     classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
@@ -319,6 +327,7 @@ flowchart LR
     class STALE danger
     class RET focal
     class CALLER data
+    style NUMLINE fill:#ffffff,stroke:#cbd5e1,stroke-width:1.5px,color:#475569
 ```
 
 ### Reaching Into the Caller's Frame (Positive Offsets)
@@ -541,6 +550,45 @@ When reverse-engineering a binary that transforms input before a `cmp`, **work b
 * **Order matters:** Undo the *last* transformation first (for `(x + 5) ^ 0x2a == target`, undo `^ 0x2a` first, then `- 5`).
 
 ### Integer Multiplication & Division (`mul`, `imul`, `div`, `idiv`)
+
+```mermaid
+%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
+flowchart LR
+    subgraph PREP ["1. Prepare 128-Bit Dividend (rdx:rax)"]
+        direction LR
+        RAX_IN("<b>rax</b><br/>64-bit dividend")
+        RDX_IN("<b>rdx</b><br/>Unsigned: xor rdx, rdx<br/>Signed: cqo (sign-extend)")
+        RAX_IN --- RDX_IN
+    end
+
+    OP("<b>2. div rbx / idiv rbx</b><br/>Divisor in register<br/>(no immediates!)")
+
+    subgraph OUT ["3. Hardware Outputs"]
+        direction LR
+        QUOT("<b>rax = Quotient</b><br/>dividend / rbx")
+        REM("<b>rdx = Remainder</b><br/>dividend % rbx")
+        QUOT --- REM
+    end
+
+    TRAP("<b>SIGFPE Crash!</b><br/>If rbx == 0 or<br/>garbage left in rdx")
+
+    PREP --> OP --> OUT
+    OP -. "Error" .-> TRAP
+
+    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
+    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
+    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    class RAX_IN,QUOT data
+    class RDX_IN,OP trans
+    class REM focal
+    class TRAP danger
+    style PREP fill:#ffffff,stroke:#cbd5e1,stroke-width:1.5px,color:#475569
+    style OUT fill:#f8fafc,stroke:#10b981,stroke-width:1.5px,stroke-dasharray: 5 5,color:#065f46
+```
 * **Two/three-operand `imul` (Signed Multiply):** Works on any general-purpose register without touching `rdx` (`imul rax, 10`, `imul rax, rbx`, `imul rax, rdi, 10`).
 * **Single-operand `mul rbx` (Unsigned 128-bit Multiply):** Multiplies `rax * rbx` and stores the full 128-bit product across `rdx:rax` (upper 64 bits in `rdx`, lower 64 bits in `rax`).
 * **`div` / `idiv` (Unsigned / Signed Divide):** Expects a **128-bit dividend** in `rdx:rax`:
@@ -551,6 +599,45 @@ When reverse-engineering a binary that transforms input before a `cmp`, **work b
 ---
 
 ## 5. Binary Inspection & Runtime Introspection
+
+```mermaid
+%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
+flowchart LR
+    BIN("<b>ELF Binary</b><br/>on disk")
+
+    subgraph STATIC ["Static Analysis (Never Runs Binary)"]
+        direction LR
+        META("<b>file · readelf · ldd</b><br/>Arch, PIE, NX, .so libs")
+        CODE("<b>objdump -d -M intel</b><br/>Disassemble .text")
+        STRS("<b>strings · nm · xxd</b><br/>.rodata & symbols")
+        META --- CODE --- STRS
+    end
+
+    subgraph DYNAMIC ["Dynamic Analysis (Runs Binary — Drops SUID!)"]
+        direction LR
+        TRACE("<b>strace / ltrace</b><br/>Log syscalls / libc calls")
+        GDB("<b>gdb (si / x / b)</b><br/>Live regs & memory")
+        TRACE --- GDB
+    end
+
+    BIN --> STATIC
+    BIN --> DYNAMIC
+
+    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
+    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
+    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    class BIN focal
+    class META,CODE code
+    class STRS shared
+    class TRACE trans
+    class GDB danger
+    style STATIC fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,stroke-dasharray: 5 5,color:#1e3a8a
+    style DYNAMIC fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,stroke-dasharray: 5 5,color:#881337
+```
 
 Before running or debugging a compiled binary, inspect its static layout on disk and its dynamic behavior at runtime:
 
@@ -589,21 +676,24 @@ A **system call (syscall)** is the controlled interface allowing Ring 3 code to 
 ### How `syscall` Works at the Hardware Level
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
+%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
-    subgraph RING3 ["User Mode — Ring 3"]
+    subgraph RING3 ["User Mode — Ring 3 (Unprivileged)"]
         direction LR
-        PREP("<b>1. Load Registers</b><br/>rax = syscall #<br/>rdi, rsi, rdx, r10, r8, r9")
+        PREP("<b>1. Load Registers</b><br/>rax = syscall # (e.g. 1=write)<br/>rdi, rsi, rdx, r10, r8, r9")
     end
 
-    subgraph KERNEL ["CPU Trap & Kernel Mode — Ring 0"]
+    subgraph KERNEL ["CPU Hardware Trap & Kernel Mode — Ring 0 (Privileged)"]
         direction LR
-        TRAP("<b>2. syscall</b><br/>rcx ← rip · r11 ← rflags<br/>Ring 3 → Ring 0")
-        KERN("<b>3. Linux Kernel</b><br/>Validates & runs op<br/>sysret → Ring 3")
+        TRAP("<b>2. syscall</b><br/>CPU saves: rcx ← rip, r11 ← rflags<br/>Switches Ring 3 → Ring 0")
+        KERN("<b>3. Linux Kernel</b><br/>Validates args & runs syscall<br/>sysret restores rip/rflags → Ring 3")
         TRAP --> KERN
     end
 
-    RET("<b>4. Resume User Code</b><br/>rax = result or -errno")
+    subgraph RETURN ["Back in User Mode — Ring 3"]
+        direction LR
+        RET("<b>4. Resume User Code</b><br/>rax = bytes / fd or -errno<br/>rbx, rsp, rbp, r12–r15 preserved")
+    end
 
     PREP --> TRAP
     KERN --> RET
@@ -621,8 +711,7 @@ flowchart LR
     class RET focal
     style RING3 fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
     style KERNEL fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,stroke-dasharray: 5 5,color:#881337
-    linkStyle 1 stroke:#f59e0b,stroke-width:2px
-    linkStyle 2 stroke:#b34712,stroke-width:2px
+    style RETURN fill:#ffffff,stroke:#cbd5e1,stroke-width:1.5px,color:#475569
 ```
 
 *(Because `syscall` overwrites `rcx` and `r11` in hardware, Linux syscalls use `r10` instead of `rcx` for the 4th argument.)*
@@ -681,6 +770,45 @@ Syscalls like `open` expect a **pointer** to a NUL-terminated string (`0x00` mar
 By default, the CPU executes instructions sequentially. **Control flow** instructions alter `rip` to implement branches, switches, loops, and function calls.
 
 ### How Instructions Update Flags (`rflags`)
+
+```mermaid
+%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
+flowchart LR
+    CMP("<b>cmp a, b / test a, b</b><br/>Computes a-b or a&amp;b<br/>Discards result")
+
+    subgraph FLAGS ["rflags Status Bits"]
+        direction LR
+        ZF("<b>ZF</b><br/>Result == 0")
+        CF("<b>CF</b><br/>Unsigned borrow")
+        SFOF("<b>SF / OF</b><br/>Signed sign/overflow")
+        ZF --- CF --- SFOF
+    end
+
+    subgraph BRANCH ["Conditional Jumps"]
+        direction LR
+        EQ("<b>je / jne</b><br/>Checks ZF")
+        UNS("<b>ja / jb</b><br/>Unsigned (CF)")
+        SGN("<b>jg / jl</b><br/>Signed (SF, OF)")
+        EQ --- UNS --- SGN
+    end
+
+    CMP --> FLAGS --> BRANCH
+
+    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
+    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
+    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    class CMP code
+    class ZF,CF,SFOF trans
+    class EQ focal
+    class UNS data
+    class SGN shared
+    style FLAGS fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
+    style BRANCH fill:#ffffff,stroke:#cbd5e1,stroke-width:1.5px,color:#475569
+```
 * **Zero Flag (`ZF`):** `1` if the result was zero.
 * **Sign Flag (`SF`):** `1` if the result was negative (MSB is `1`).
 * **Carry Flag (`CF`):** `1` if an **unsigned** operation overflowed or borrowed.
@@ -764,6 +892,39 @@ Single bytes have no byte order. Zero-padding a value to a wider size places `00
   * 1-byte reads (`mov al, [rdi+k]`) reverse nothing at all.
 
 ### Memory Order vs. Register Values
+
+```mermaid
+%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
+flowchart LR
+    subgraph MEM ["RAM Bytes: Low Addr [rdi+0] ──► High Addr [rdi+3]"]
+        direction LR
+        B0("<b>[rdi+0]</b><br/>0x41 ('A')<br/>LSB")
+        B1("<b>[rdi+1]</b><br/>0x42 ('B')")
+        B2("<b>[rdi+2]</b><br/>0x43 ('C')")
+        B3("<b>[rdi+3]</b><br/>0x44 ('D')<br/>MSB")
+        B0 --- B1 --- B2 --- B3
+    end
+
+    LOAD("<b>mov eax, [rdi]</b><br/>4-byte little-endian load")
+
+    REG("<b>eax Register</b><br/>0x44434241<br/>MSB on left · LSB on right")
+
+    MEM --> LOAD --> REG
+
+    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
+    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
+    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    class B0 focal
+    class B1,B2 data
+    class B3 shared
+    class LOAD trans
+    class REG code
+    style MEM fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,stroke-dasharray: 5 5,color:#065f46
+```
 Endianness only exists **in memory** (hex dumps, debuggers, raw buffers). Pushing and popping a register preserves its value automatically. The main trap is translating between raw memory order and hex register printouts:
 
 ```text
@@ -1037,6 +1198,44 @@ _start:
   * *Shell quoting note:* Quote shell metacharacters when invoking from bash: `./calc 6 '*' 7`, `./calc 12 '|' 10`, `./calc '~' 5`.
 
 ### Format String Parsing (`printf`) & Hex Escape Decoding (`\xNN`)
+
+```mermaid
+%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
+flowchart LR
+    subgraph CURSORS ["Two Cursors Tracked in Registers"]
+        direction LR
+        FMT("<b>Format Cursor (argv[1])</b><br/>Scans byte-by-byte")
+        ARG("<b>Arg Cursor (argv[2+])</b><br/>Advances +8B per %d / %s")
+        FMT --- ARG
+    end
+
+    subgraph DISPATCH ["Token Dispatch"]
+        direction LR
+        LIT("<b>Ordinary / \n / \xNN</b><br/>Write literal or decoded byte")
+        INT("<b>%d</b><br/>atoi → itoa → write")
+        STR("<b>%s</b><br/>strlen → write raw")
+        LIT --- INT --- STR
+    end
+
+    OUT("<b>SYS_write (fd=1)</b><br/>stdout")
+
+    CURSORS --> DISPATCH --> OUT
+
+    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
+    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
+    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    class FMT,ARG trans
+    class LIT code
+    class INT data
+    class STR shared
+    class OUT focal
+    style CURSORS fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
+    style DISPATCH fill:#ffffff,stroke:#cbd5e1,stroke-width:1.5px,color:#475569
+```
 A `printf`-style formatter tracks **two cursors**: the current byte pointer inside the format string (`argv[1]`) and a pointer to the next unconsumed `argv` slot (starting at `argv[2]` = `[rsp + 24]`).
 
 | Sequence | Behavior |
@@ -1059,6 +1258,41 @@ A `printf`-style formatter tracks **two cursors**: the current byte pointer insi
 ## 12. Building, Signals, Process Lifecycle & GDB Debugging
 
 ### Asynchronous Signals & Process Lifecycle
+
+```mermaid
+%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
+flowchart LR
+    P1("<b>Parent Process</b><br/>Calls fork() (rax=57)<br/>Copy-on-Write (CoW)")
+
+    subgraph FORK ["Two Processes After fork()"]
+        direction LR
+        PAR("<b>Parent (rax = child PID)</b><br/>Calls wait4() (rax=61)<br/>Reaps child exit status")
+        CHI("<b>Child (rax = 0)</b><br/>execve() replaces image<br/>Same PID · runs new app")
+    end
+
+    ZOMB("<b>Zombie (Z)</b><br/>If parent skips wait4()")
+    DONE("<b>Reaped Cleanly</b><br/>Removed from process table")
+
+    P1 --> PAR
+    P1 --> CHI
+    CHI -. "exit(code)" .-> PAR
+    CHI -. "No wait4()" .-> ZOMB
+    PAR --> DONE
+
+    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
+    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
+    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    class P1 code
+    class PAR shared
+    class CHI data
+    class ZOMB danger
+    class DONE focal
+    style FORK fill:#ffffff,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
+```
 * **Signals:** Software interrupts delivered by the kernel (`SIGSEGV`, `SIGINT`, `SIGCHLD`, `SIGALRM`, `SIGKILL`). Handlers registered via `rt_sigaction` receive a `ucontext` register snapshot and return via `rt_sigreturn` (`rax = 15`).
 * **`fork()` & Copy-on-Write (CoW):** `fork()` (`rax = 57`) clones the calling process by sharing read-only page tables and duplicating a 4 KiB page only when either process writes to it.
 * **`execve()` Image Replacement:** Replaces the current process's memory (`.text`, heap, stack) with a new executable while keeping the **same PID** and open file descriptors (unless marked `O_CLOEXEC` (**O**pen: **Clo**se-on-**Exec**)).
@@ -1155,22 +1389,27 @@ Linux exposes TCP/IP connections via the **BSD/POSIX** (**P**ortable **O**perati
 ### Server Socket Lifecycle & Concurrency Models
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
+%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
-    SOCK("<b>1. socket()</b><br/>rax = 41<br/>Create server_fd")
-    BIND("<b>2. bind()</b><br/>rax = 49<br/>0.0.0.0:80")
-    LISTEN("<b>3. listen()</b><br/>rax = 50<br/>Queue clients")
-    ACCEPT("<b>4. accept()</b><br/>rax = 43<br/>Get client_fd")
+    subgraph SETUP ["Server Setup (Run Once at Startup)"]
+        direction LR
+        SOCK("<b>1. socket()</b><br/>rax = 41<br/>Create server_fd")
+        BIND("<b>2. bind()</b><br/>rax = 49<br/>0.0.0.0:80")
+        LISTEN("<b>3. listen()</b><br/>rax = 50<br/>Queue clients")
+        SOCK --> BIND --> LISTEN
+    end
+
+    ACCEPT("<b>4. accept()</b><br/>rax = 43<br/>Blocks → client_fd")
 
     subgraph WORKER ["Per Connection — fork() (rax = 57)"]
         direction LR
-        PARENT("<b>Parent (rax &gt; 0)</b><br/>close(client_fd)<br/>Loop to accept()")
+        PARENT("<b>Parent (rax &gt; 0)</b><br/>close(client_fd)<br/>Loop back to accept()")
         CHILD("<b>Child (rax == 0)</b><br/>close(server_fd)<br/>read → GET/POST → write")
     end
 
     EXIT("<b>exit(0)</b><br/>rax = 60<br/>close(client_fd)")
 
-    SOCK --> BIND --> LISTEN --> ACCEPT
+    LISTEN --> ACCEPT
     ACCEPT --> PARENT
     ACCEPT --> CHILD
     PARENT -. "next client" .-> ACCEPT
@@ -1188,10 +1427,8 @@ flowchart LR
     class PARENT shared
     class CHILD data
     class EXIT focal
-    style WORKER fill:#ffffff,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
-    linkStyle 4 stroke:#10b981,stroke-width:2px
-    linkStyle 5 stroke:#8b5cf6,stroke-width:1.5px,stroke-dasharray: 5 5
-    linkStyle 6 stroke:#b34712,stroke-width:2px
+    style SETUP fill:#ffffff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    style WORKER fill:#f8fafc,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
 ```
 
 1. **`socket(AF_INET=2, SOCK_STREAM=1, 0)` (`rax = 41`):** Allocates a TCP/IPv4 socket (`server_fd`).
