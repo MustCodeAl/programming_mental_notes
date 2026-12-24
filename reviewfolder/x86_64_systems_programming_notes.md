@@ -11,7 +11,7 @@ A modern CPU executes machine code using the **Fetch–Decode–Execute cycle**:
 
 A **CPU register** is a tiny, ultra-fast storage location built directly inside the processor core. Accessing registers takes ~1 clock cycle (sub-nanosecond), whereas L1/L2/L3 caches take ~4–40 cycles and main RAM takes ~100–300 cycles. Virtually all arithmetic, logic, and address calculations happen inside registers.
 
-x86-64 provides **16 general-purpose 64-bit integer registers**, **16 SIMD (**S**ingle **I**nstruction, **M**ultiple **D**ata)/floating-point vector registers (`xmm0`–`xmm15`, e**X**tended **MM**X 128-bit; extended to `ymm`/`zmm` with AVX — **A**dvanced **V**ector **E**xtensions)**, the instruction pointer (`rip`), and the status flags register (`rflags`).
+x86-64 provides **16 general-purpose 64-bit integer registers**, **16 SIMD/floating-point vector registers** (`xmm0`–`xmm15`, 128-bit e**X**tended **MM**X; extended to `ymm`/`zmm` with **AVX** — Advanced Vector Extensions; **SIMD** = Single Instruction, Multiple Data), the instruction pointer (`rip`), and the status flags register (`rflags`).
 
 ### Register Names & Roles
 
@@ -45,7 +45,7 @@ x86-64 provides **16 general-purpose 64-bit integer registers**, **16 SIMD (**S*
 For backward compatibility with 32-bit, 16-bit, and 8-bit code, you can read or write smaller portions ("slices") of any 64-bit register directly:
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#b34712'}}}%%
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
     subgraph RAX ["rax — 64-bit QWORD (bits 63..0)"]
         direction LR
@@ -61,17 +61,21 @@ flowchart LR
         end
     end
 
-    classDef card fill:#f8fafc,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
-    classDef focus fill:#f8fafc,stroke:#b34712,stroke-width:2px,color:#0f172a
+    classDef slate fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#0f172a
+    classDef blue fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef teal fill:#f0fdfa,stroke:#14b8a6,stroke-width:1.5px,color:#134e4a
+    classDef green fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef amber fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef violet fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef coral fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
     classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-    classDef muted fill:#f1f5f9,stroke:#cbd5e1,stroke-width:1px,color:#475569
-    class U32 muted
-    class U16 card
-    class AH focus
+    class U32 slate
+    class U16 blue
+    class AH amber
     class AL accent
-    style RAX fill:#ffffff,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
-    style EAX fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#0f172a
-    style AX fill:#ffffff,stroke:#b34712,stroke-width:1.5px,stroke-dasharray: 5 5,color:#b34712
+    style RAX fill:#ffffff,stroke:#64748b,stroke-width:1.5px,color:#0f172a
+    style EAX fill:#f8fafc,stroke:#3b82f6,stroke-width:1.5px,color:#1d4ed8
+    style AX fill:#fffbeb,stroke:#d97706,stroke-width:1.5px,stroke-dasharray: 5 5,color:#b45309
 ```
 
 | 64-bit (`QWORD`) | Lower 32-bit (`DWORD`) | Lower 16-bit (`WORD`) | Lower 8-bit (`BYTE`) |
@@ -119,7 +123,7 @@ Linux programs never access physical RAM directly. The kernel and the CPU's **Me
 When the kernel loads an **ELF (Executable and Linkable Format)** binary, it maps distinct sections with specific permissions:
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#b34712'}}}%%
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart TB
     HI("<sup>TOP OF USER SPACE</sup><br/><b>0x00007fffffffffff</b>")
     STACK("<sup>RW- · GROWS DOWN ↓</sup><br/><b>Stack</b><br/><small>Call frames & local variables</small>")
@@ -141,15 +145,23 @@ flowchart TB
     HEAP --- ELF
     ELF --- NULL
 
-    classDef card fill:#f8fafc,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
-    classDef focus fill:#f8fafc,stroke:#b34712,stroke-width:2px,color:#0f172a
+    classDef slate fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#0f172a
+    classDef blue fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef teal fill:#f0fdfa,stroke:#14b8a6,stroke-width:1.5px,color:#134e4a
+    classDef green fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef amber fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef violet fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef coral fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
     classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-    classDef muted fill:#f1f5f9,stroke:#cbd5e1,stroke-width:1px,color:#475569
-    class HI,NULL muted
-    class MMAP,BSS,DATA,RODATA card
-    class STACK,HEAP focus
+    class HI,NULL slate
+    class STACK coral
+    class MMAP violet
+    class HEAP amber
+    class BSS green
+    class DATA teal
+    class RODATA blue
     class TEXT accent
-    style ELF fill:#ffffff,stroke:#b34712,stroke-width:1.5px,stroke-dasharray: 5 5,color:#b34712
+    style ELF fill:#ffffff,stroke:#3b82f6,stroke-width:1.5px,stroke-dasharray: 5 5,color:#1d4ed8
 ```
 
 | Segment / Section | Permissions | Contents & Purpose |
@@ -165,7 +177,7 @@ flowchart TB
 ### Linking, Shared Libraries (`.so`), PIC/PIE & PLT/GOT
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#b34712'}}}%%
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
     SRC("<sup>SOURCE</sup><br/><b>.c / .s</b><br/><small>Human-readable code</small>")
     ASM("<sup>ASSEMBLE</sup><br/><b>as</b><br/><small>Machine code & relocations</small>")
@@ -179,16 +191,23 @@ flowchart LR
     LD --> SO
     EXEC -. "ld-linux / dlopen()" .-> SO
 
-    classDef card fill:#f8fafc,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
-    classDef focus fill:#f8fafc,stroke:#b34712,stroke-width:2px,color:#0f172a
+    classDef slate fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#0f172a
+    classDef blue fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef teal fill:#f0fdfa,stroke:#14b8a6,stroke-width:1.5px,color:#134e4a
+    classDef green fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef amber fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef violet fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef coral fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
     classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-    classDef muted fill:#f1f5f9,stroke:#cbd5e1,stroke-width:1px,color:#475569
-    class SRC,ASM,OBJ card
-    class LD focus
+    class SRC slate
+    class ASM blue
+    class OBJ violet
+    class LD amber
     class EXEC accent
-    class SO focus
-    linkStyle 4 stroke:#b34712,stroke-width:2px
-    linkStyle 6 stroke:#b34712,stroke-width:1.5px,stroke-dasharray: 5 5
+    class SO teal
+    linkStyle 3 stroke:#b34712,stroke-width:2px
+    linkStyle 4 stroke:#14b8a6,stroke-width:2px
+    linkStyle 5 stroke:#b34712,stroke-width:1.5px,stroke-dasharray: 5 5
 ```
 
 * **Static vs. Dynamic Linking:**
@@ -283,7 +302,7 @@ smaller addresses                                      larger addresses
 ```
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#b34712'}}}%%
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
     STALE("<sup>NEGATIVE OFFSETS</sup><br/><b>[rsp - 0x40] .. [rsp - 0x08]</b><br/><small>Stale callee frame / 128B Red Zone</small>")
     RET("<sup>CURRENT TOP</sup><br/><b>[rsp + 0x00]</b><br/><small>Return address pushed by call</small>")
@@ -291,13 +310,17 @@ flowchart LR
 
     STALE --- RET --- CALLER
 
-    classDef card fill:#f8fafc,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
-    classDef focus fill:#f8fafc,stroke:#b34712,stroke-width:2px,color:#0f172a
+    classDef slate fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#0f172a
+    classDef blue fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef teal fill:#f0fdfa,stroke:#14b8a6,stroke-width:1.5px,color:#134e4a
+    classDef green fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef amber fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef violet fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef coral fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
     classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-    classDef muted fill:#f1f5f9,stroke:#cbd5e1,stroke-width:1px,color:#475569
-    class STALE focus
+    class STALE coral
     class RET accent
-    class CALLER card
+    class CALLER green
 ```
 
 ### Reaching Into the Caller's Frame (Positive Offsets)
@@ -536,7 +559,7 @@ A **system call (syscall)** is the controlled interface allowing Ring 3 code to 
 ### How `syscall` Works at the Hardware Level
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#b34712'}}}%%
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
     subgraph RING3 ["User Mode — Ring 3"]
         direction LR
@@ -555,18 +578,22 @@ flowchart LR
     PREP --> TRAP
     KERN --> RET
 
-    classDef card fill:#f8fafc,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
-    classDef focus fill:#f8fafc,stroke:#b34712,stroke-width:2px,color:#0f172a
+    classDef slate fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#0f172a
+    classDef blue fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef teal fill:#f0fdfa,stroke:#14b8a6,stroke-width:1.5px,color:#134e4a
+    classDef green fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef amber fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef violet fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef coral fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
     classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-    classDef muted fill:#f1f5f9,stroke:#cbd5e1,stroke-width:1px,color:#475569
-    class PREP card
-    class TRAP focus
-    class KERN focus
+    class PREP blue
+    class TRAP amber
+    class KERN coral
     class RET accent
-    style RING3 fill:#ffffff,stroke:#cbd5e1,stroke-width:1.5px,color:#475569
-    style KERNEL fill:#ffffff,stroke:#b34712,stroke-width:1.5px,stroke-dasharray: 5 5,color:#b34712
+    style RING3 fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    style KERNEL fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,stroke-dasharray: 5 5,color:#9f1239
     linkStyle 1 stroke:#b34712,stroke-width:2px
-    linkStyle 2 stroke:#b34712,stroke-width:2px
+    linkStyle 2 stroke:#10b981,stroke-width:2px
 ```
 
 *(Because `syscall` overwrites `rcx` and `r11` in hardware, Linux syscalls use `r10` instead of `rcx` for the 4th argument.)*
@@ -673,9 +700,10 @@ jmp rax                          # Indirect jump to that case
 ```
 
 * **Inspecting a Jump Table in GDB:** `objdump` tries to disassemble jump table data as garbage instructions. Instead, dump the table in GDB with `x/256a 0x402000` (256 8-byte addresses). Recover the input index of any slot from its **slot address** (left column of `x/a` output):
-  $$
-  \text{index} = \frac{\text{slot address} - \text{table base}}{8}
-  $$
+
+$$
+\text{index} = \frac{\text{slot address} - \text{table base}}{8}
+$$
 
 ---
 
@@ -789,7 +817,7 @@ A function pointer is just a 64-bit code address—call it indirectly via a regi
 ### Standard Stack Frame Layout & Prologue/Epilogue
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#b34712'}}}%%
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart TB
     CALLER("<sup>HIGHER ADDRESSES</sup><br/><b>Caller's Stack Frame</b>")
     subgraph FRAME ["Current Function Frame"]
@@ -803,14 +831,19 @@ flowchart TB
 
     CALLER --- FRAME
 
-    classDef card fill:#f8fafc,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
-    classDef focus fill:#f8fafc,stroke:#b34712,stroke-width:2px,color:#0f172a
+    classDef slate fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#0f172a
+    classDef blue fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef teal fill:#f0fdfa,stroke:#14b8a6,stroke-width:1.5px,color:#134e4a
+    classDef green fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef amber fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef violet fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef coral fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
     classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-    classDef muted fill:#f1f5f9,stroke:#cbd5e1,stroke-width:1px,color:#475569
-    class CALLER muted
+    class CALLER slate
     class RETADDR accent
-    class OLDRBP focus
-    class SAVED,LOCALS card
+    class OLDRBP amber
+    class SAVED violet
+    class LOCALS green
     style FRAME fill:#ffffff,stroke:#b34712,stroke-width:1.5px,stroke-dasharray: 5 5,color:#b34712
 ```
 
@@ -1089,7 +1122,7 @@ Linux exposes TCP/IP connections via the **BSD/POSIX** (**P**ortable **O**perati
 ### Server Socket Lifecycle & Concurrency Models
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#b34712'}}}%%
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
     SOCK("<sup>STEP 1 · rax=41</sup><br/><b>socket()</b><br/><small>Create server_fd</small>")
     BIND("<sup>STEP 2 · rax=49</sup><br/><b>bind()</b><br/><small>Attach 0.0.0.0:80</small>")
@@ -1110,17 +1143,22 @@ flowchart LR
     PARENT -. "next client" .-> ACCEPT
     CHILD --> EXIT
 
-    classDef card fill:#f8fafc,stroke:#cbd5e1,stroke-width:1.5px,color:#0f172a
-    classDef focus fill:#f8fafc,stroke:#b34712,stroke-width:2px,color:#0f172a
+    classDef slate fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#0f172a
+    classDef blue fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef teal fill:#f0fdfa,stroke:#14b8a6,stroke-width:1.5px,color:#134e4a
+    classDef green fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef amber fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef violet fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef coral fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
     classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-    classDef muted fill:#f1f5f9,stroke:#cbd5e1,stroke-width:1px,color:#475569
-    class SOCK,BIND,LISTEN card
-    class ACCEPT focus
-    class PARENT card
-    class CHILD focus
+    class SOCK,BIND,LISTEN blue
+    class ACCEPT violet
+    class PARENT teal
+    class CHILD green
     class EXIT accent
-    style WORKER fill:#ffffff,stroke:#b34712,stroke-width:1.5px,stroke-dasharray: 5 5,color:#b34712
-    linkStyle 4 stroke:#b34712,stroke-width:2px
+    style WORKER fill:#f8fafc,stroke:#b34712,stroke-width:1.5px,stroke-dasharray: 5 5,color:#b34712
+    linkStyle 4 stroke:#10b981,stroke-width:2px
+    linkStyle 5 stroke:#14b8a6,stroke-width:1.5px,stroke-dasharray: 5 5
     linkStyle 6 stroke:#b34712,stroke-width:2px
 ```
 
@@ -1339,7 +1377,7 @@ child_exit:
 
 ## 14. Cryptic Acronyms, Mnemonics & Etymology Glossary
 
-> Companion reference for Sections 1–13 of `x86_64_systems_programming_notes-v3.md`, decoding every cryptic abbreviation, legacy Unix name, assembly mnemonic, syscall, signal, and flag used in the notes.
+> Companion reference for Sections 1–13 of `x86_64_systems_programming_notes.md`, decoding every cryptic abbreviation, legacy Unix name, assembly mnemonic, syscall, signal, and flag used in the notes.
 
 ---
 
@@ -1349,6 +1387,7 @@ child_exit:
 | :--- | :--- | :--- |
 | **`ALU`** | **A**rithmetic **L**ogic **U**nit | CPU circuit that executes integer arithmetic (`add`, `sub`) and bitwise logic (`and`, `or`, `xor`). |
 | **`SIMD`** | **S**ingle **I**nstruction, **M**ultiple **D**ata | Hardware vectorization where one instruction operates on multiple values packed into one register. |
+| **`MMX`** | **M**ulti**M**edia e**X**tensions *(trademarked)* | Intel's 1997 first x86 SIMD extension, adding eight 64-bit integer vector registers (`mm0`–`mm7`) for audio, video, and 2D graphics. |
 | **`XMM` / `YMM` / `ZMM`** | e**X**tended **MM**X (then **Y**, **Z**) | 128-bit (`xmm`, SSE), 256-bit (`ymm`, AVX), and 512-bit (`zmm`, AVX-512) vector registers. `Y` and `Z` simply follow `X` alphabetically. |
 | **`SSE` / `AVX`** | **S**treaming **S**IMD **E**xtensions / **A**dvanced **V**ector **E**xtensions | Successive generations of x86 vector/floating-point instruction sets. |
 | **`QWORD` / `DWORD` / `WORD`** | **Q**uad / **D**ouble / **Word** | On x86, a legacy `WORD` is **16 bits** (from the 8086), so `DWORD` = 32 bits and `QWORD` = 64 bits. |
