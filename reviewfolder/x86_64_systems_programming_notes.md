@@ -1,5 +1,25 @@
 # x86-64 Architecture & Linux Systems Programming Reference
 
+<details>
+<summary><strong>Table of Contents (14 Sections)</strong></summary>
+
+- [1. CPU Architecture, Execution Model & Registers](#1-cpu-architecture-execution-model-registers)
+- [2. Virtual Memory, ELF, Linking & Shared Libraries](#2-virtual-memory-elf-linking-shared-libraries)
+- [3. The Hardware Stack](#3-the-hardware-stack)
+- [4. Data Representation, Number Bases & Arithmetic](#4-data-representation-number-bases-arithmetic)
+- [5. Binary Inspection & Runtime Introspection](#5-binary-inspection-runtime-introspection)
+- [6. Linux System Calls, File I/O & Memory Mapping](#6-linux-system-calls-file-io-memory-mapping)
+- [7. Control Flow, Jump Tables & CPU Flags (`rflags`)](#7-control-flow-jump-tables-cpu-flags-rflags)
+- [8. Byte Ordering (Endianness) & Struct Memory Layout](#8-byte-ordering-endianness-struct-memory-layout)
+- [9. Extended Data Movement & String Primitives](#9-extended-data-movement-string-primitives)
+- [10. Subroutines & System V AMD64 Calling Convention](#10-subroutines-system-v-amd64-calling-convention)
+- [11. Text Encoding, `atoi`/`itoa`, Calculators & `printf`](#11-text-encoding-atoiitoa-calculators-printf)
+- [12. Building, Signals, Process Lifecycle & GDB Debugging](#12-building-signals-process-lifecycle-gdb-debugging)
+- [13. POSIX Sockets & Multi-Process HTTP Server](#13-posix-sockets-multi-process-http-server)
+- [14. Cryptic Acronyms, Mnemonics & Etymology Glossary](#14-cryptic-acronyms-mnemonics-etymology-glossary)
+
+</details>
+
 ---
 
 ## 1. CPU Architecture, Execution Model & Registers
@@ -34,14 +54,15 @@ x86-64 provides **16 general-purpose 64-bit integer registers**, **16 SIMD/float
 | **`rflags`** | **R**egister&nbsp;**Flags** | Stores individual **status bits** (`ZF`, `SF`, `CF`, `OF`) updated by `cmp`, `test`, and arithmetic so conditional jumps (`je`, `jg`, `jb`) know whether to branch. | **Saved into `r11`** when entering kernel mode, then restored by `sysret` on return. |
 
 **Caller-saved vs. Callee-saved:**
-* **Caller-saved (`rax`, `rdi`, `rsi`, `rdx`, `rcx`, `r8`–`r11`, `xmm0`–`xmm15`):** A called function can freely overwrite these. If you need a value after `call`, `push` it before and `pop` it after.
-* **Callee-saved (`rbx`, `rbp`, `rsp`, `r12`–`r15`):** A called function must restore these before `ret`—safe for values you want to keep across calls. *(See Section 10 for full ABI rules.)*
+- **Caller-saved (`rax`, `rdi`, `rsi`, `rdx`, `rcx`, `r8`–`r11`, `xmm0`–`xmm15`):** A called function can freely overwrite these. If you need a value after `call`, `push` it before and `pop` it after.
+- **Callee-saved (`rbx`, `rbp`, `rsp`, `r12`–`r15`):** A called function must restore these before `ret`—safe for values you want to keep across calls. *(See Section 10 for full ABI rules.)*
 
 **Sub-register suffix letters:** `d` = Doubleword (32-bit), `w` = Word (16-bit), `b` = Byte (8-bit), `h` = High byte (bits 8–15), `l` = Low byte (bits 0–7).
 
 **Why the `x` in `rax`/`rbx`/`rcx`/`rdx`?** Legacy 16-bit suffix (*eXtended*) from the 8086, meaning the combined **H**igh + **L**ow 8-bit pair. The leading letter stays the same (**A**ccumulator, **B**ase, **C**ounter, **D**ata): `ah`/`al` = `ax`, `bh`/`bl` = `bx`, `ch`/`cl` = `cx`, `dh`/`dl` = `dx`.
 
 ### Sub-Register Bit Slicing
+
 For backward compatibility with 32-bit, 16-bit, and 8-bit code, you can read or write smaller portions ("slices") of any 64-bit register directly:
 
 ```mermaid
@@ -49,14 +70,14 @@ For backward compatibility with 32-bit, 16-bit, and 8-bit code, you can read or 
 flowchart LR
     subgraph RAX ["rax — 64-bit QWORD (bits 63..0) · Example: 0x1122334455667788"]
         direction LR
-        U32("<b>Upper 32 bits (63..32)</b><br/>0x11223344<br/>Auto-zeroed on 32-bit write")
+        U32("<b>Upper 32 bits (63..32)</b><br/>0x11223344<br/>Auto-zeroed on 32-bit write<br/>e.g. xor eax, eax → rax = 0")
         subgraph EAX ["eax — 32-bit DWORD (bits 31..0) · 0x55667788"]
             direction LR
-            U16("<b>Bits 31..16</b><br/>0x5566<br/>Untouched by ax / al")
+            U16("<b>Bits 31..16</b><br/>0x5566<br/>Untouched by ax / al<br/>Use movzx to zero-extend")
             subgraph AX ["ax — 16-bit WORD (bits 15..0) · 0x7788"]
                 direction LR
-                AH("<b>ah (High Byte)</b><br/>bits 15..8<br/>0x77")
-                AL("<b>al (Low Byte)</b><br/>bits 7..0<br/>0x88")
+                AH("<b>ah (High Byte)</b><br/>bits 15..8 · 0x77<br/>Legacy 8086 only")
+                AL("<b>al (Low Byte)</b><br/>bits 7..0 · 0x88<br/>Byte ops & setcc")
             end
         end
     end
@@ -93,10 +114,12 @@ flowchart LR
 | `r12`–`r15` | `r12d`–`r15d` | `r12w`–`r15w` | `r12b`–`r15b` |
 
 ### The 32-Bit Zero-Extension Rule
-* **Writing to a 32-bit register** (e.g., `mov eax, 1` or `xor eax, eax`) **automatically clears the upper 32 bits** of the 64-bit register to `0`. This is why `xor eax, eax` is the idiomatic, shortest way to zero out all 64 bits of `rax`.
-* **Writing to a 16-bit or 8-bit register** (e.g., `mov ax, 1` or `mov al, 1`) **leaves the upper 48 or 56 bits untouched**. When using `al` as an index or 64-bit value, zero the register first (`xor eax, eax`) or use `movzx`.
+
+- **Writing to a 32-bit register** (e.g., `mov eax, 1` or `xor eax, eax`) **automatically clears the upper 32 bits** of the 64-bit register to `0`. This is why `xor eax, eax` is the idiomatic, shortest way to zero out all 64 bits of `rax`.
+- **Writing to a 16-bit or 8-bit register** (e.g., `mov ax, 1` or `mov al, 1`) **leaves the upper 48 or 56 bits untouched**. When using `al` as an index or 64-bit value, zero the register first (`xor eax, eax`) or use `movzx`.
 
 ### Intel vs. AT&T Assembly Syntax
+
 This reference uses **Intel syntax** (`.intel_syntax noprefix`), which matches Intel's manuals and NASM. Because GNU tools (`gcc`, `as`, `objdump`, `gdb`) default to **AT&T syntax** unless told otherwise, knowing both prevents reading operands backward:
 
 | Feature | Intel Syntax (`-M intel`) | AT&T Syntax (GNU default) |
@@ -113,56 +136,42 @@ This reference uses **Intel syntax** (`.intel_syntax noprefix`), which matches I
 Linux programs never access physical RAM directly. The kernel and the CPU's **Memory Management Unit (MMU)** give every process its own isolated **virtual address space**, where each address refers to **1 byte**.
 
 ### How Virtual Memory Works
-* **Address Range & NULL Guard:** On x86-64 Linux, user space spans `0x0000000000000000` through `0x00007fffffffffff` (~127 TiB). Addresses below `0x10000` stay unmapped so `NULL` pointer dereferences crash immediately.
-* **Pages & Page Tables:** Virtual memory is divided into fixed **4 KiB (4,096-byte) pages**. Multi-level **page tables** map each virtual page to a physical RAM frame (or mark it unmapped); the CPU's **TLB** (Translation Lookaside Buffer) caches recent translations.
-* **Hardware Permissions:** Every page enforces **Read (`R`)**, **Write (`W`)**, and **Execute (`X`)** permissions. Violating them (or touching an unmapped address) triggers a hardware page fault and terminates the process with `SIGSEGV`.
-* **Dynamic Regions:** Beyond the initial ELF segments, `mmap` and `malloc` map additional regions (including shared libraries) at runtime.
+
+- **Address Range & NULL Guard:** On x86-64 Linux, user space spans `0x0000000000000000` through `0x00007fffffffffff` (~127 TiB). Addresses below `0x10000` stay unmapped so `NULL` pointer dereferences crash immediately.
+- **Pages & Page Tables:** Virtual memory is divided into fixed **4 KiB (4,096-byte) pages**. Multi-level **page tables** map each virtual page to a physical RAM frame (or mark it unmapped); the CPU's **TLB** (Translation Lookaside Buffer) caches recent translations.
+- **Hardware Permissions:** Every page enforces **Read (`R`)**, **Write (`W`)**, and **Execute (`X`)** permissions. Violating them (or touching an unmapped address) triggers a hardware page fault and terminates the process with `SIGSEGV`.
+- **Dynamic Regions:** Beyond the initial ELF segments, `mmap` and `malloc` map additional regions (including shared libraries) at runtime.
 
 ### Process Memory Segments & ELF Sections
+
 When the kernel loads an **ELF (Executable and Linkable Format)** binary, it maps distinct sections with specific permissions:
 
 ```mermaid
-%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
-flowchart LR
-    subgraph VMEM ["Virtual Address Space:  Low Addresses (0x0)  ────────────────────────────►  High Addresses (0x7fff...ffff)"]
-        direction LR
-        NULL("<b>NULL Guard</b><br/>&lt; 0x10000<br/>Unmapped")
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#94a3b8', 'primaryTextColor': '#0f172a', 'lineColor': '#64748b', 'classText': '#0f172a'}}}%%
+classDiagram
+    direction LR
+    class VirtualMemoryMap["Virtual Address Space (High → Low)"] {
+        +0x7fffffffffff : Top of User Space (~127 TiB)
+        +Stack [RW-] : Call frames & locals — grows DOWN ↓
+        +mmap / .so [Varies] : Shared libs (libc.so.6) & mmap()
+        +Heap [RW-] : malloc / brk — grows UP ↑
+        +.bss [RW-] : Uninitialized globals (0B on disk, zero-filled)
+        +.data [RW-] : Initialized globals & statics
+        +.rodata [R--] : String literals & const tables
+        +.text [R-X] : Executable machine instructions
+        +< 0x10000 [---] : Unmapped NULL Guard (SIGSEGV trap)
+    }
+    class HardwareRules["MMU & Protection Rules"] {
+        +Page Size : 4 KiB (4,096 bytes) per page
+        +TLB : Caches virtual → physical translations
+        +W^X / NX : Pages never writable AND executable
+        +ASLR : Randomizes Stack, Heap, mmap & PIE bases
+        +Fault : Bad access or perm violation → SIGSEGV (11)
+    }
+    VirtualMemoryMap --> HardwareRules : enforced by MMU
 
-        subgraph ELF ["ELF Binary (Fixed at Load)"]
-            direction LR
-            TEXT("<b>.text</b><br/>R-X<br/>Code")
-            RODATA("<b>.rodata</b><br/>R--<br/>Constants")
-            DATA("<b>.data</b><br/>RW-<br/>Init globals")
-            BSS("<b>.bss</b><br/>RW-<br/>Zero globals")
-            TEXT --- RODATA --- DATA --- BSS
-        end
-
-        subgraph DYN ["Runtime Dynamic Memory"]
-            direction LR
-            HEAP("<b>Heap →</b><br/>RW-<br/>Grows UP")
-            MMAP("<b>mmap / .so</b><br/>Varies<br/>Shared libs")
-            STACK("<b>← Stack</b><br/>RW-<br/>Grows DOWN")
-            HEAP --> MMAP
-            STACK --> MMAP
-        end
-
-        HI("<b>Top of<br/>User Space</b><br/>0x7fff...ffff")
-
-        NULL --- ELF --- DYN --- HI
-    end
-
-    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
-    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
-    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
-    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-
-    class NULL,HI neutral
-    class DATA,BSS,HEAP,STACK data
-    class RODATA,MMAP shared
-    class TEXT focal
-    style VMEM fill:#ffffff,stroke:#cbd5e1,stroke-width:1px,color:#475569
-    style ELF fill:#f8fafc,stroke:#3b82f6,stroke-width:1.5px,stroke-dasharray: 5 5,color:#1e3a8a
-    style DYN fill:#f8fafc,stroke:#10b981,stroke-width:1.5px,stroke-dasharray: 5 5,color:#065f46
+    style VirtualMemoryMap fill:#f8fafc,stroke:#3b82f6,stroke-width:1.5px
+    style HardwareRules fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px
 ```
 
 | Segment / Section | Permissions | Contents & Purpose |
@@ -182,18 +191,18 @@ flowchart LR
 flowchart LR
     subgraph BUILD ["Build Time (Compile → Assemble → Link)"]
         direction LR
-        SRC("<b>.c / .s</b><br/>Source code")
-        ASM("<b>as</b><br/>Assembler<br/>Machine code")
-        OBJ("<b>.o</b><br/>Object file<br/>Unresolved syms")
-        LD("<b>ld</b><br/>Linker<br/>Resolves & lays out")
+        SRC("<b>.c / .s</b><br/>Source code<br/>.intel_syntax noprefix")
+        ASM("<b>as (Assembler)</b><br/>Machine code +<br/>relocation entries")
+        OBJ("<b>.o (Object)</b><br/>ELF relocatable<br/>Unresolved symbols")
+        LD("<b>ld (Linker)</b><br/>Resolves symbols &<br/>assigns sections")
         SRC --> ASM --> OBJ --> LD
     end
 
-    subgraph OUTPUT ["Runtime Artifacts (Loaded by Kernel / ld-linux)"]
+    subgraph OUTPUT ["Runtime Artifacts (Kernel + ld-linux-x86-64.so.2)"]
         direction LR
-        EXEC("<b>ELF Executable</b><br/>Entry: _start<br/>Calls puts@plt")
-        SO("<b>.so (PIC)</b><br/>Shared library<br/>e.g. libc.so.6")
-        EXEC -. "PLT → GOT → ld-linux / dlopen()" .-> SO
+        EXEC("<b>ELF Executable (PIE)</b><br/>Entry: _start<br/>call puts@plt → GOT")
+        SO("<b>.so (PIC Shared Lib)</b><br/>ld -shared (e.g. libc.so.6)<br/>Shared .text pages in RAM")
+        EXEC -. "PLT → GOT (Full RELRO = RO)<br/>or dlopen() / dlsym()" .-> SO
     end
 
     LD --> EXEC
@@ -215,44 +224,46 @@ flowchart LR
     style OUTPUT fill:#f8fafc,stroke:#8b5cf6,stroke-width:1.5px,stroke-dasharray: 5 5,color:#4c1d95
 ```
 
-* **Static vs. Dynamic Linking:**
-  * **Static linking (`-static`):** Copies library code (e.g., `libc.a`) directly into your executable. Self-contained and slightly faster startup, but produces larger binaries and misses shared-library security patches.
-  * **Dynamic linking (default on Linux):** Executable stores references to shared objects (`.so`, like `libc.so.6`). At launch, the kernel invokes the dynamic linker (`ld-linux-x86-64.so.2`), which maps each `.so` into memory and resolves external symbols. Multiple processes share a single physical RAM copy of each `.so`'s read-only `.text` pages.
-* **PIC / PIE & ASLR:**
-  * **PIC (Position-Independent Code):** Code compiled with `rip`-relative addressing so it executes correctly no matter where in virtual memory it is loaded (mandatory for `.so` libraries).
-  * **PIE (Position-Independent Executable):** Applies PIC to the main executable so the kernel can randomize code, stack, heap, and library base addresses on every run (**ASLR** — Address Space Layout Randomization).
-* **PLT & GOT (How Dynamic Calls Work):** Because a shared library's address changes every run under ASLR, calling an external function like `puts` goes through two tables:
-  * **PLT (Procedure Linkage Table, in `.text`):** Tiny executable stub (`call puts@plt`) that jumps indirectly through the function's GOT entry (`jmp QWORD PTR [rip + puts@got]`).
-  * **GOT (Global Offset Table, in `.data`/`.got.plt`):** Writable pointer table holding the resolved runtime addresses of imported functions. Under **lazy binding**, the first call jumps to `ld-linux` to resolve `puts` and patch the GOT entry; subsequent calls jump straight to `puts`. *(Full **RELRO** — **Rel**ocation **R**ead-**O**nly — resolves all GOT entries at startup and marks the GOT read-only.)*
-* **Runtime Plugin Loading (`dlopen` — **D**ynamic **L**ink **Open** / `dlsym` — **D**ynamic **L**ink **Sym**bol):** Programs can also load a `.so` on demand at runtime using `dlopen("./libplugin.so", RTLD_LAZY)` (*Run-Time Link Dynamic: Lazy*) and look up exported `.global` function pointers with `dlsym(handle, "my_func")`.
-* **Controlling Library Resolution:** Inspect dependencies with `ldd ./app`; override search paths with `LD_LIBRARY_PATH=./dir ./app`; inject/hook symbols before `libc` with `LD_PRELOAD=./hook.so ./app` (ignored by **SUID** (**S**et **U**ser **ID** upon execution) binaries for security).
+- **Static vs. Dynamic Linking:**
+  - **Static linking (`-static`):** Copies library code (e.g., `libc.a`) directly into your executable. Self-contained and slightly faster startup, but produces larger binaries and misses shared-library security patches.
+  - **Dynamic linking (default on Linux):** Executable stores references to shared objects (`.so`, like `libc.so.6`). At launch, the kernel invokes the dynamic linker (`ld-linux-x86-64.so.2`), which maps each `.so` into memory and resolves external symbols. Multiple processes share a single physical RAM copy of each `.so`'s read-only `.text` pages.
+- **PIC / PIE & ASLR:**
+  - **PIC (Position-Independent Code):** Code compiled with `rip`-relative addressing so it executes correctly no matter where in virtual memory it is loaded (mandatory for `.so` libraries).
+  - **PIE (Position-Independent Executable):** Applies PIC to the main executable so the kernel can randomize code, stack, heap, and library base addresses on every run (**ASLR** — Address Space Layout Randomization).
+- **PLT & GOT (How Dynamic Calls Work):** Because a shared library's address changes every run under ASLR, calling an external function like `puts` goes through two tables:
+  - **PLT (Procedure Linkage Table, in `.text`):** Tiny executable stub (`call puts@plt`) that jumps indirectly through the function's GOT entry (`jmp QWORD PTR [rip + puts@got]`).
+  - **GOT (Global Offset Table, in `.data`/`.got.plt`):** Writable pointer table holding the resolved runtime addresses of imported functions. Under **lazy binding**, the first call jumps to `ld-linux` to resolve `puts` and patch the GOT entry; subsequent calls jump straight to `puts`. *(Full **RELRO** — **Rel**ocation **R**ead-**O**nly — resolves all GOT entries at startup and marks the GOT read-only.)*
+- **Runtime Plugin Loading (`dlopen` — **D**ynamic **L**ink **Open** / `dlsym` — **D**ynamic **L**ink **Sym**bol):** Programs can also load a `.so` on demand at runtime using `dlopen("./libplugin.so", RTLD_LAZY)` (*Run-Time Link Dynamic: Lazy*) and look up exported `.global` function pointers with `dlsym(handle, "my_func")`.
+- **Controlling Library Resolution:** Inspect dependencies with `ldd ./app`; override search paths with `LD_LIBRARY_PATH=./dir ./app`; inject/hook symbols before `libc` with `LD_PRELOAD=./hook.so ./app` (ignored by **SUID** (**S**et **U**ser **ID** upon execution) binaries for security).
 
 ### Pointers, Dereferencing & Indirection Chains
+
 In Intel syntax, square brackets `[...]` **dereference** a memory address (like `*ptr` in C). Without brackets, the operand is the register value or constant itself.
 
-* **Direct load:** `mov rdi, [0x404000]` loads the 8-byte value stored at address `0x404000`.
-* **Pointer dereference & self-dereference:** `mov rdi, [rax]` reads the value at the address in `rax`. A register can also dereference itself to replace its own address with the loaded value (`mov rdi, [rdi]`).
-* **Pointer offsets:** `[rax + 8]` reads 8 bytes past `rax`; `[rax + 1]` reads the next byte (used for walking strings and struct fields).
-* **Stored addresses & double dereference:** Memory addresses are 64-bit integers and can be stored in memory (pointers to pointers, like `argv[1]` at `[rsp + 16]`). Chasing a stored pointer takes **two** dereferences:
+- **Direct load:** `mov rdi, [0x404000]` loads the 8-byte value stored at address `0x404000`.
+- **Pointer dereference & self-dereference:** `mov rdi, [rax]` reads the value at the address in `rax`. A register can also dereference itself to replace its own address with the loaded value (`mov rdi, [rdi]`).
+- **Pointer offsets:** `[rax + 8]` reads 8 bytes past `rax`; `[rax + 1]` reads the next byte (used for walking strings and struct fields).
+- **Stored addresses & double dereference:** Memory addresses are 64-bit integers and can be stored in memory (pointers to pointers, like `argv[1]` at `[rsp + 16]`). Chasing a stored pointer takes **two** dereferences:
   ```asm
   mov rdi, [rax]             # 1st deref: load the stored address
   mov rdi, [rdi]             # 2nd deref: follow that address to load the actual value
   ```
 
 ### Addressing Modes, Address Calculation & `lea`
-* **Scaled-Index Addressing:** Hardware computes array or struct offsets in one instruction using `[base + index * scale + displacement]`, where `scale` must be `1`, `2`, `4`, or `8`:
+
+- **Scaled-Index Addressing:** Hardware computes array or struct offsets in one instruction using `[base + index * scale + displacement]`, where `scale` must be `1`, `2`, `4`, or `8`:
   ```asm
   mov rax, 0
   mov rbx, [rsp + rax*8]     # qword at rsp
   inc rax
   mov rcx, [rsp + rax*8]     # next qword (rsp + 8)
   ```
-* **`mov` vs. `lea` (Load Effective Address):**
-  * `mov rax, [rbx + rcx*8 + 16]` computes the address and **loads 8 bytes from memory** into `rax`.
-  * `lea rax, [rbx + rcx*8 + 16]` computes the exact same address and stores the **address itself** in `rax` without touching memory (like `&arr[i]` in C). Compilers also use `lea` as a fast three-operand arithmetic instruction that **does not alter `rflags`**.
-* **`rip`-Relative Addressing & Embedded Data (`.asciz` — **ASCII** + **Z**ero terminator):**
-  * `rip` always points to the **next** instruction. Under PIE/ASLR, hardcoding a label's absolute address (`mov rdi, path`) fails.
-  * Store null-terminated strings in `.rodata` (or after `exit`) using `.asciz`, then load their runtime address with **`lea`** (not `mov`, which reads the string's bytes instead of its address):
+- **`mov` vs. `lea` (Load Effective Address):**
+  - `mov rax, [rbx + rcx*8 + 16]` computes the address and **loads 8 bytes from memory** into `rax`.
+  - `lea rax, [rbx + rcx*8 + 16]` computes the exact same address and stores the **address itself** in `rax` without touching memory (like `&arr[i]` in C). Compilers also use `lea` as a fast three-operand arithmetic instruction that **does not alter `rflags`**.
+- **`rip`-Relative Addressing & Embedded Data (`.asciz` — **ASCII** + **Z**ero terminator):**
+  - `rip` always points to the **next** instruction. Under PIE/ASLR, hardcoding a label's absolute address (`mov rdi, path`) fails.
+  - Store null-terminated strings in `.rodata` (or after `exit`) using `.asciz`, then load their runtime address with **`lea`** (not `mov`, which reads the string's bytes instead of its address):
     ```asm
     .section .rodata
     path:
@@ -267,20 +278,21 @@ In Intel syntax, square brackets `[...]` **dereference** a memory address (like 
     ```
 
 ### Transfer Sizes (Partials, `movabs` & Pointer Qualifiers)
-* **Partial Registers:** The register's width sets the transfer size. An 8-byte write at `0x404000` writes bytes `0x404000`..`0x404007`:
+
+- **Partial Registers:** The register's width sets the transfer size. An 8-byte write at `0x404000` writes bytes `0x404000`..`0x404007`:
   ```asm
   mov rax, 0x404000
   mov rbx, [rax]             # load 8 bytes
   mov [rax], ebx             # store lower 4 bytes (leaves rbx untouched)
   mov bh, [rax]              # load 1 byte into bh
   ```
-* **64-Bit Immediates (`movabs` — **Mov**e **Abs**olute):** Normal `mov` immediates max out at 32 bits (sign-extended to 64). Loading a full 64-bit constant uses `movabs` (e.g., `movabs rbx, 0x4847464544434241`). Read it just like `mov`.
-* **Immediate Writes to Memory:** Writing a constant directly to memory requires an explicit size qualifier (zero-padded to fit), otherwise the assembler rejects the instruction:
-  * `BYTE PTR [addr]` (1 byte / 8 bits)
-  * `WORD PTR [addr]` (2 bytes / 16 bits)
-  * `DWORD PTR [addr]` (4 bytes / 32 bits) — e.g., `mov DWORD PTR [rax], 0x1337`
-  * `QWORD PTR [addr]` (8 bytes / 64 bits)
-  * *NASM note:* Omit `PTR` (e.g., `mov DWORD [rax], 0x1337`).
+- **64-Bit Immediates (`movabs` — **Mov**e **Abs**olute):** Normal `mov` immediates max out at 32 bits (sign-extended to 64). Loading a full 64-bit constant uses `movabs` (e.g., `movabs rbx, 0x4847464544434241`). Read it just like `mov`.
+- **Immediate Writes to Memory:** Writing a constant directly to memory requires an explicit size qualifier (zero-padded to fit), otherwise the assembler rejects the instruction:
+  - `BYTE PTR [addr]` (1 byte / 8 bits)
+  - `WORD PTR [addr]` (2 bytes / 16 bits)
+  - `DWORD PTR [addr]` (4 bytes / 32 bits) — e.g., `mov DWORD PTR [rax], 0x1337`
+  - `QWORD PTR [addr]` (8 bytes / 64 bits)
+  - *NASM note:* Omit `PTR` (e.g., `mov DWORD [rax], 0x1337`).
 
 ---
 
@@ -289,14 +301,16 @@ In Intel syntax, square brackets `[...]` **dereference** a memory address (like 
 The stack is a **LIFO** (**L**ast-**I**n, **F**irst-**O**ut) region tracked by `rsp`. It holds program launch data, temporary values, local variables, and function return addresses.
 
 ### Downward Growth
+
 On x86-64, the stack grows toward **lower** addresses (`push` decrements `rsp`; `pop` increments it):
 
-* **`push reg`:** `sub rsp, 8` then `mov [rsp], reg`. Leaves `reg` unchanged.
-* **`pop reg`:** `mov reg, [rsp]` then `add rsp, 8`. The popped bytes remain in memory; `rsp` simply moves past them.
-* **32-bit immediate limit:** `push imm` only accepts up to a 32-bit immediate (sign-extended to 64 bits). For a 64-bit constant, load it into a register first (`movabs rax, 0x...; push rax`).
-* **Bulk allocation:** Subtract from `rsp` to reserve space (`sub rsp, 256`), and add it back before returning (`add rsp, 256`).
+- **`push reg`:** `sub rsp, 8` then `mov [rsp], reg`. Leaves `reg` unchanged.
+- **`pop reg`:** `mov reg, [rsp]` then `add rsp, 8`. The popped bytes remain in memory; `rsp` simply moves past them.
+- **32-bit immediate limit:** `push imm` only accepts up to a 32-bit immediate (sign-extended to 64 bits). For a 64-bit constant, load it into a register first (`movabs rax, 0x...; push rax`).
+- **Bulk allocation:** Subtract from `rsp` to reserve space (`sub rsp, 256`), and add it back before returning (`add rsp, 256`).
 
 ### Stack Addresses as a Number Line & Frame Directions
+
 Treat stack addresses as a horizontal number line—left is **smaller** addresses (negative offsets from `rsp`), right is **larger** addresses (positive offsets from `rsp`):
 
 ```text
@@ -309,11 +323,11 @@ smaller addresses                                      larger addresses
 ```mermaid
 %%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
-    subgraph NUMLINE ["Stack Memory Number Line:  push / sub rsp (Left ◄──)   |   (──► Right) pop / add rsp"]
+    subgraph NUMLINE ["Stack Memory Number Line:  push / sub rsp (Left ◄── Lower Addrs)   |   (Higher Addrs ──► Right) pop / add rsp"]
         direction LR
-        STALE("<b>[rsp - 0x40] .. [rsp - 0x08]</b><br/>Negative offsets<br/>Stale callee frame / 128B Red Zone")
-        RET("<b>[rsp + 0x00]</b><br/>Current stack top (rsp)<br/>Return address pushed by call")
-        CALLER("<b>[rsp + 0x08] .. [rsp + 0x40]+</b><br/>Positive offsets<br/>Caller's local variables & outer frames")
+        STALE("<b>[rsp - 0x40] .. [rsp - 0x08]</b><br/>Negative offsets<br/>Stale callee frame / 128B Red Zone<br/>Use lea rsi, [rsp-0x40] before push/call")
+        RET("<b>[rsp + 0x00]</b><br/>Current stack top (rsp)<br/>8-byte Return Address<br/>Pushed by call · Popped by ret")
+        CALLER("<b>[rsp + 0x08] .. [rsp + 0x40]+</b><br/>Positive offsets<br/>Caller's local variables & outer frames<br/>mov rax, [rsp+0x40] reads caller data")
         STALE --- RET --- CALLER
     end
 
@@ -331,20 +345,22 @@ flowchart LR
 ```
 
 ### Reaching Into the Caller's Frame (Positive Offsets)
+
 Memory protection operates per page, not per function—nothing stops code inside a process from reading beyond its own frame. When a caller runs `call callee`:
 1. `call` pushes the 8-byte return address at `[rsp + 0x00]`.
 2. The caller's local variables sit at **positive offsets** (`[rsp + 0x08]`, `[rsp + 0x40]`, etc., to the right on the number line).
 3. Use `lea rsi, [rsp + 0x40]` to get the address of a buffer in the caller's frame, or `mov rax, [rsp + 0x40]` to load an 8-byte value from it.
 
 ### Stale Stack Data (Old Callee Frames — Negative Offsets)
+
 When a callee returns, `ret` only pops the return address and increments `rsp`—**it does not erase the memory** that the callee used for its local variables. That old stack frame stays at **negative offsets** from your current `rsp` until another `call`, `push`, or stack write overwrites it (a classic real-world cause of uninitialized-variable bugs and sensitive-data leaks).
 
-* **Loading a stale value (`mov`):** Reads the 8-byte value at that negative offset into a register:
+- **Loading a stale value (`mov`):** Reads the 8-byte value at that negative offset into a register:
   ```asm
   call helper                      # Callee writes data into its frame and returns
   mov rax, QWORD PTR [rsp - 0x40]  # Load 8 stale bytes from the old frame as a value
   ```
-* **Passing a stale buffer address (`lea`):** Syscalls like `write` need the **memory address** of the first byte in `rsi`, not the bytes themselves—use `lea` instead of `mov`:
+- **Passing a stale buffer address (`lea`):** Syscalls like `write` need the **memory address** of the first byte in `rsi`, not the bytes themselves—use `lea` instead of `mov`:
   ```asm
   call helper                      # Callee writes a buffer into its frame and returns
   mov rdx, 64                      # byte length
@@ -353,74 +369,57 @@ When a callee returns, `ret` only pops the return address and increments `rsp`�
   mov rax, 1                       # SYS_write
   syscall
   ```
-* **Don't clobber it first:** Any `push` or `call` executed *before* reading the stale data moves `rsp` left and overwrites the old frame.
+- **Don't clobber it first:** Any `push` or `call` executed *before* reading the stale data moves `rsp` left and overwrites the old frame.
 
 ### Reserving Frames, Initialization & The Red Zone
-* **Reserving & Initializing Your Own Frame:** Moving `rsp` left (`sub rsp, 256`) **does not give you zeroed memory**—those bytes still hold stale garbage from earlier code. Always initialize scratch buffers/tables (e.g., zeroing `[rsp]`..`[rsp + 255]`) before reading from them, and restore `rsp` (`add rsp, 256`) before `ret` so `ret` pops the real return address.
-* **The Red Zone (System V AMD64 ABI):** On x86-64 Linux, the 128 bytes immediately below `rsp` (`[rsp - 128]`..`[rsp - 1]`) are reserved as a **Red Zone** that signal handlers will not overwrite. **Leaf functions** (functions that make no `call`s) can store locals in `[rsp - 8]`, `[rsp - 16]`, etc., without adjusting `rsp` at all. *(Kernel code disables the Red Zone via `-mno-red-zone`, and any `call` immediately clobbers it.)*
-* **Stack Safety (Overflows, Canaries & NX):** Writing past the end of a local stack buffer overwrites **higher addresses**—first saved `rbp`, then the **saved return address** at `[rbp + 8]`, allowing control-flow hijacking on `ret`. Modern compilers and Linux defend against this with **Stack Canaries** (a random secret value checked before `ret`), **NX** (**N**o-e**X**ecute) / **`W^X`** (**W**rite **XOR** e**X**ecute — stack pages are `RW-`, never executable), and **ASLR**.
+
+- **Reserving & Initializing Your Own Frame:** Moving `rsp` left (`sub rsp, 256`) **does not give you zeroed memory**—those bytes still hold stale garbage from earlier code. Always initialize scratch buffers/tables (e.g., zeroing `[rsp]`..`[rsp + 255]`) before reading from them, and restore `rsp` (`add rsp, 256`) before `ret` so `ret` pops the real return address.
+- **The Red Zone (System V AMD64 ABI):** On x86-64 Linux, the 128 bytes immediately below `rsp` (`[rsp - 128]`..`[rsp - 1]`) are reserved as a **Red Zone** that signal handlers will not overwrite. **Leaf functions** (functions that make no `call`s) can store locals in `[rsp - 8]`, `[rsp - 16]`, etc., without adjusting `rsp` at all. *(Kernel code disables the Red Zone via `-mno-red-zone`, and any `call` immediately clobbers it.)*
+- **Stack Safety (Overflows, Canaries & NX):** Writing past the end of a local stack buffer overwrites **higher addresses**—first saved `rbp`, then the **saved return address** at `[rbp + 8]`, allowing control-flow hijacking on `ret`. Modern compilers and Linux defend against this with **Stack Canaries** (a random secret value checked before `ret`), **NX** (**N**o-e**X**ecute) / **`W^X`** (**W**rite **XOR** e**X**ecute — stack pages are `RW-`, never executable), and **ASLR**.
 
 ### Initial Process Stack Layout (`execve`), `argv` (**Arg**ument **V**ector), `envp` (**Env**ironment **P**ointer) & `auxv` (**Aux**iliary **V**ector)
+
 Before jumping to `_start`, the kernel lays out launch metadata at the initial `rsp` and higher addresses. Both `argv[]` and `envp[]` are **NULL-pointer-terminated** arrays of 8-byte string pointers:
 
 ```mermaid
-%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
-flowchart LR
-    subgraph INIT ["Initial Stack at _start:  Lower Addresses (rsp)  ────────────────────────────►  Higher Addresses"]
-        direction LR
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#94a3b8', 'primaryTextColor': '#0f172a', 'lineColor': '#64748b', 'classText': '#0f172a'}}}%%
+classDiagram
+    direction LR
+    class InitialStack["Initial Process Stack at _start (High → Low)"] {
+        +Higher Addrs : Env strings ("HOME=/root\0", "PATH=...\0")
+        +Higher Addrs : Arg strings ("./app\0", "Hi\0")
+        +auxv[] : (type, val) pairs: AT_RANDOM, AT_ENTRY, AT_PAGESZ, 0
+        +envp end : 0x0000000000000000 (NULL terminator)
+        +envp[0..] : 8-byte pointers to "NAME=VALUE" strings
+        +argv end : 0x0000000000000000 (NULL terminator)
+        +[rsp + 16] : argv[1] → pointer to 1st CLI argument
+        +[rsp + 8] : argv[0] → pointer to program name
+        +[rsp + 0] : argc ← Initial rsp (64-bit arg count)
+        +Lower Addrs : Stack grows DOWN ↓ (push / sub rsp)
+    }
+    class QuickAccess["Assembly Access Patterns"] {
+        +argc : mov rax, [rsp]
+        +argv[1] ptr : mov rdi, [rsp + 16]
+        +argv[1][0] : mov al, BYTE PTR [rdi]
+        +envp[0] : Walk +8B past argv's NULL (at [rsp+24] if argc==1)
+        +GDB Shift : Use env -i ./app for deterministic addresses
+    }
+    InitialStack --> QuickAccess : read via rsp offsets
 
-        subgraph ARGS ["Arguments (argv[])"]
-            direction LR
-            ARGC("<b>argc</b><br/>[rsp + 0]<br/>← Initial rsp")
-            ARGV0("<b>argv[0]</b><br/>[rsp + 8]<br/>Program ptr")
-            ARGV1("<b>argv[1..]</b><br/>[rsp + 16]<br/>Arg ptrs")
-            N1("<b>0 (NULL)</b><br/>End argv")
-            ARGC --- ARGV0 --- ARGV1 --- N1
-        end
-
-        subgraph ENV ["Environment (envp[])"]
-            direction LR
-            ENVP("<b>envp[...]</b><br/>NAME=VAL<br/>ptrs")
-            N2("<b>0 (NULL)</b><br/>End envp")
-            ENVP --- N2
-        end
-
-        subgraph META ["Kernel Metadata & Raw Strings"]
-            direction LR
-            AUXV("<b>auxv[]</b><br/>AT_RANDOM<br/>AT_ENTRY")
-            STRS("<b>ASCII Strings</b><br/>./app, Hi<br/>HOME=...")
-            AUXV --- STRS
-        end
-
-        ARGS --- ENV --- META
-    end
-
-    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
-    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
-    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
-    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
-    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-
-    class ARGC focal
-    class ARGV0,ARGV1,ENVP trans
-    class N1,N2 neutral
-    class AUXV shared
-    class STRS data
-    style INIT fill:#ffffff,stroke:#cbd5e1,stroke-width:1px,color:#475569
-    style ARGS fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
-    style ENV fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
-    style META fill:#f8fafc,stroke:#8b5cf6,stroke-width:1.5px,stroke-dasharray: 5 5,color:#4c1d95
+    style InitialStack fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px
+    style QuickAccess fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px
 ```
 
-* **Reading `argv[1]`:** `mov rdi, [rsp + 16]` gets the pointer; `mov al, BYTE PTR [rdi]` gets its first character.
-* **Reading `envp[0]`:** When `argc == 1` (no extra args), `argv[0]` is at `[rsp + 8]`, `argv`'s `NULL` is at `[rsp + 16]`, and `envp[0]` sits at `[rsp + 24]`. In general, walk pointers (+8 bytes each) past `argv`'s `NULL` to reach `envp[]`, and past `envp`'s `NULL` to reach `auxv[]`.
+- **Reading `argv[1]`:** `mov rdi, [rsp + 16]` gets the pointer; `mov al, BYTE PTR [rdi]` gets its first character.
+- **Reading `envp[0]`:** When `argc == 1` (no extra args), `argv[0]` is at `[rsp + 8]`, `argv`'s `NULL` is at `[rsp + 16]`, and `envp[0]` sits at `[rsp + 24]`. In general, walk pointers (+8 bytes each) past `argv`'s `NULL` to reach `envp[]`, and past `envp`'s `NULL` to reach `auxv[]`.
 
 ### Environment-Driven Stack Alignment & GDB Stack Shift
+
 When launching a program, the kernel **fills the stack backwards** from a high address: env strings first, then arg strings, then metadata, then `auxv[]`/`envp[]`/`argv[]`, and finally `argc` at `rsp`.
 
-* **The Shift Effect:** Every extra byte in environment variables (including `NAME=`, the value, and the trailing `\0`) or arguments pushes `rsp` and `argv[0]` **further left (to smaller addresses)**.
-* **The GDB Stack Shift:** By default, GDB inherits your shell's environment *and* injects a few variables of its own (`LINES`, `COLUMNS`, `_`), shifting stack addresses compared to running the binary directly from the shell.
-* **Synchronizing Environments (`env -i`):** Run with an empty environment (`env -i`) and explicit `NAME=VALUE` entries so stack addresses stay deterministic and reproducible:
+- **The Shift Effect:** Every extra byte in environment variables (including `NAME=`, the value, and the trailing `\0`) or arguments pushes `rsp` and `argv[0]` **further left (to smaller addresses)**.
+- **The GDB Stack Shift:** By default, GDB inherits your shell's environment *and* injects a few variables of its own (`LINES`, `COLUMNS`, `_`), shifting stack addresses compared to running the binary directly from the shell.
+- **Synchronizing Environments (`env -i`):** Run with an empty environment (`env -i`) and explicit `NAME=VALUE` entries so stack addresses stay deterministic and reproducible:
   ```bash
   env -i ./app                        # Clean 0-variable baseline
   env -i PAD=xxxxxxxx ./app           # Exact 1-variable stack shift (counts "PAD=" + value + '\0')
@@ -433,9 +432,10 @@ When launching a program, the kernel **fills the stack backwards** from a high a
 At the hardware level, all integers, characters, floats, addresses, and flags are binary bit patterns.
 
 ### Number Bases: Binary, Hexadecimal & Decimal
-* **Binary (Base 2, `0b`):** Digits `0`–`1`; place values are powers of 2 (`1, 2, 4, 8, 16, 32, 64, 128...`).
-* **Hexadecimal (Base 16, `0x`):** Digits `0`–`9` and `A`–`F` (`10`–`15`); place values are powers of 16 (`1, 16, 256, 4096...`).
-* **Why Hex?** Decimal lacks clean bit boundaries ($\log_2(10) \approx 3.32$ bits per digit), making decimal-to-binary mental math messy. One hex digit represents **exact 4 bits (1 nibble)**, and two hex digits represent **1 byte (8 bits)**—so you only ever memorize 16 patterns.
+
+- **Binary (Base 2, `0b`):** Digits `0`–`1`; place values are powers of 2 (`1, 2, 4, 8, 16, 32, 64, 128...`).
+- **Hexadecimal (Base 16, `0x`):** Digits `0`–`9` and `A`–`F` (`10`–`15`); place values are powers of 16 (`1, 16, 256, 4096...`).
+- **Why Hex?** Decimal lacks clean bit boundaries ($\log_2(10) \approx 3.32$ bits per digit), making decimal-to-binary mental math messy. One hex digit represents **exact 4 bits (1 nibble)**, and two hex digits represent **1 byte (8 bits)**—so you only ever memorize 16 patterns.
 
 | Hex | Dec | Binary | Hex | Dec | Binary |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -449,11 +449,11 @@ At the hardware level, all integers, characters, floats, addresses, and flags ar
 | `7` | 7 | `0111` | `F` | 15 | `1111` |
 
 **Converting Between Bases by Hand:**
-* **Binary ↔ Hex:** Group binary into 4-bit chunks from the right and swap each chunk with its hex digit (e.g., `1110 0011` → `0xe3`). Going hex → binary expands each hex digit to all 4 bits including leading zeros (`0x0a` → `0000 1010`).
-* **Binary or Hex → Decimal:** Multiply each digit by its place value and sum:
-  * `0b10110` = $16 + 0 + 4 + 2 + 0 = 22$
-  * `0x2F` = $(2 \times 16) + 15 = 47$
-* **Decimal → Binary or Hex (Repeated Division):** Divide repeatedly by the target base (`2` or `16`), record the **remainders**, and read them **bottom-to-top**:
+- **Binary ↔ Hex:** Group binary into 4-bit chunks from the right and swap each chunk with its hex digit (e.g., `1110 0011` → `0xe3`). Going hex → binary expands each hex digit to all 4 bits including leading zeros (`0x0a` → `0000 1010`).
+- **Binary or Hex → Decimal:** Multiply each digit by its place value and sum:
+  - `0b10110` = $16 + 0 + 4 + 2 + 0 = 22$
+  - `0x2F` = $(2 \times 16) + 15 = 47$
+- **Decimal → Binary or Hex (Repeated Division):** Divide repeatedly by the target base (`2` or `16`), record the **remainders**, and read them **bottom-to-top**:
   ```text
   Decimal 214 -> Hex:
     214 / 16 = 13 remainder 6
@@ -462,10 +462,11 @@ At the hardware level, all integers, characters, floats, addresses, and flags ar
   ```
 
 ### Binary & Hex Arithmetic by Hand
+
 Addition and subtraction work identically to base-10, except you **carry/borrow the base** (`2` in binary, `16` in hex):
 
-* **Binary Addition:** `0+0=0`, `0+1=1`, `1+1=10` (write `0`, carry `1`), `1+1+1=11` (write `1`, carry `1`).
-* **Hex Addition:** Add digits in decimal; if the sum $\ge 16$, subtract `16` and carry `1` to the next column:
+- **Binary Addition:** `0+0=0`, `0+1=1`, `1+1=10` (write `0`, carry `1`), `1+1+1=11` (write `1`, carry `1`).
+- **Hex Addition:** Add digits in decimal; if the sum $\ge 16$, subtract `16` and carry `1` to the next column:
   ```text
       1  (carry)
     0x2B     (B = 11)
@@ -473,7 +474,7 @@ Addition and subtraction work identically to base-10, except you **carry/borrow 
   ------
     0x43     (2 + 1 + 1 = 4)
   ```
-* **Hex Subtraction:** If the top digit is smaller, borrow `1` from the left column—which adds **`16`** to the current column:
+- **Hex Subtraction:** If the top digit is smaller, borrow `1` from the left column—which adds **`16`** to the current column:
   ```text
     0x43     (borrow 1 from 4 -> 3; 3 + 16 = 19)
   - 0x18     (19 - 8 = 11 = B; 3 - 1 = 2)
@@ -482,9 +483,10 @@ Addition and subtraction work identically to base-10, except you **carry/borrow 
   ```
 
 ### Signed vs. Unsigned, Two's Complement & Overflow
+
 Hardware doesn't tag a register as "signed" or "unsigned"—the **exact same bit pattern** is interpreted differently depending on the instruction (`jb` vs. `jl`, `div` vs. `idiv`, `shr` vs. `sar`).
 
-* **Why Two's Complement?** A naive sign-magnitude bit creates **two zeros** (`0x00` = `+0`, `0x80` = `-0`) and requires separate signed/unsigned ALU circuits. Two's complement gives a single zero (`0x00`), keeps the MSB as the sign bit (`0` = non-negative, `1` = negative, weight $-2^{N-1}$), and makes normal binary addition/subtraction identical for signed and unsigned values (`0x01 - 0x02` borrows and wraps to `0xFF = -1`; `0xFF + 0x01` wraps to `0x00`).
+- **Why Two's Complement?** A naive sign-magnitude bit creates **two zeros** (`0x00` = `+0`, `0x80` = `-0`) and requires separate signed/unsigned ALU circuits. Two's complement gives a single zero (`0x00`), keeps the MSB as the sign bit (`0` = non-negative, `1` = negative, weight $-2^{N-1}$), and makes normal binary addition/subtraction identical for signed and unsigned values (`0x01 - 0x02` borrows and wraps to `0xFF = -1`; `0xFF + 0x01` wraps to `0x00`).
 
 | Bit Width | Unsigned Range (`0` to $2^N - 1$) | Signed Range ($-2^{N-1}$ to $2^{N-1} - 1$) | `-1` in Hex |
 | :--- | :--- | :--- | :--- |
@@ -493,7 +495,7 @@ Hardware doesn't tag a register as "signed" or "unsigned"—the **exact same bit
 | **32-bit (`DWORD`)** | `0` to `4,294,967,295` | `-2,147,483,648` to `+2,147,483,647` | `0xFFFFFFFF` |
 | **64-bit (`QWORD`)** | `0` to $2^{64}-1$ | $-2^{63}$ to $2^{63}-1$ | `0xFFFFFFFFFFFFFFFF` |
 
-* **Negate a number (Positive ↔ Negative) by hand — "Flip & Add 1":**
+- **Negate a number (Positive ↔ Negative) by hand — "Flip & Add 1":**
   1. Write the positive number in binary padded to width $N$.
   2. **Invert all bits** (`0` ↔ `1`, one's complement — `not`).
   3. **Add `1`** (which is why `~x == -x - 1`, so `~5 == -6`).
@@ -503,14 +505,15 @@ Hardware doesn't tag a register as "signed" or "unsigned"—the **exact same bit
     Flip bits = 1111 1010  (0xFA)
     Add 1     = 1111 1011  (0xFB = -5 signed, or 251 unsigned)
   ```
-* **Fast Signed ↔ Unsigned Conversion ($N$-bit):**
-  * If MSB is `0`, signed and unsigned are **identical**.
-  * If MSB is `1`: $\text{signed} = \text{unsigned} - 2^N$ and $\text{unsigned} = \text{signed} + 2^N$.
-* **Integer Overflow & Wraparound:** Fixed-width integers wrap modulo $2^N$:
-  * **Unsigned overflow/underflow** sets **`CF = 1`** (e.g., 8-bit `0xFF + 1 = 0x00`; `0x00 - 1 = 0xFF`).
-  * **Signed overflow** sets **`OF = 1`** when adding two same-sign numbers produces the opposite sign (e.g., 8-bit `0x7F (+127) + 1 = 0x80 (-128)`).
+- **Fast Signed ↔ Unsigned Conversion ($N$-bit):**
+  - If MSB is `0`, signed and unsigned are **identical**.
+  - If MSB is `1`: $\text{signed} = \text{unsigned} - 2^N$ and $\text{unsigned} = \text{signed} + 2^N$.
+- **Integer Overflow & Wraparound:** Fixed-width integers wrap modulo $2^N$:
+  - **Unsigned overflow/underflow** sets **`CF = 1`** (e.g., 8-bit `0xFF + 1 = 0x00`; `0x00 - 1 = 0xFF`).
+  - **Signed overflow** sets **`OF = 1`** when adding two same-sign numbers produces the opposite sign (e.g., 8-bit `0x7F (+127) + 1 = 0x80 (-128)`).
 
 ### Floating-Point Representation (IEEE 754 Overview)
+
 Floating-point numbers are stored in `xmm` registers using **IEEE 754** scientific binary notation $(-1)^S \times 1.\text{mantissa} \times 2^{\text{exponent} - \text{bias}}$:
 
 | Type | Total Bits | Sign (`S`) | Exponent (Biased) | Fraction / Mantissa |
@@ -518,12 +521,13 @@ Floating-point numbers are stored in `xmm` registers using **IEEE 754** scientif
 | **`float`** (single) | 32 | 1 bit (bit 31) | 8 bits (bias `127`) | 23 bits (~7 decimal digits) |
 | **`double`** (double) | 64 | 1 bit (bit 63) | 11 bits (bias `1023`) | 52 bits (~15–17 decimal digits) |
 
-* **Special values:** All-1s exponent with zero mantissa = $\pm\infty$; all-1s exponent with nonzero mantissa = `NaN`; all-0s exponent = `±0.0` (or subnormal numbers).
-* **Key instructions:** `movss`/`addss`/`mulss` (32-bit scalar float), `movsd`/`addsd`/`mulsd` (64-bit scalar double), `ucomisd` (compare doubles and set `ZF`/`CF`), `cvtsi2sd` / `cvttsd2si` (convert int ↔ double).
+- **Special values:** All-1s exponent with zero mantissa = $\pm\infty$; all-1s exponent with nonzero mantissa = `NaN`; all-0s exponent = `±0.0` (or subnormal numbers).
+- **Key instructions:** `movss`/`addss`/`mulss` (32-bit scalar float), `movsd`/`addsd`/`mulsd` (64-bit scalar double), `ucomisd` (compare doubles and set `ZF`/`CF`), `cvtsi2sd` / `cvttsd2si` (convert int ↔ double).
 
 ### Bit Shifting, Rotation & Common Bit Tricks
-* **Shifts:** `shl` shifts left (drops high bits, fills `0` on right); `shr` shifts right logically (drops low bits, fills `0` on left); `sar` shifts right arithmetically (copies sign bit into top bits).
-* **Rotations:** `rol` / `ror` wrap shifted-out bits back into the opposite end instead of discarding them (common in cryptography and hashing).
+
+- **Shifts:** `shl` shifts left (drops high bits, fills `0` on right); `shr` shifts right logically (drops low bits, fills `0` on left); `sar` shifts right arithmetically (copies sign bit into top bits).
+- **Rotations:** `rol` / `ror` wrap shifted-out bits back into the opposite end instead of discarding them (common in cryptography and hashing).
 
 | Goal | Instruction(s) | How It Works |
 | :--- | :--- | :--- |
@@ -542,12 +546,13 @@ Floating-point numbers are stored in `xmm` registers using **IEEE 754** scientif
 | **Negate / Bitwise NOT** | `neg rax` / `not rax` | `neg` computes `-x` (two's complement); `not` flips all bits (`~x == -x - 1`). |
 
 ### Reversing Calculations
+
 When reverse-engineering a binary that transforms input before a `cmp`, **work backward from the final target value** and apply the inverse of each instruction in reverse order:
 
-* **`add` ↔ `sub`:** `add BYTE PTR [rax], 0x2a` followed by `cmp BYTE PTR [rax], 0x96` → `0x96 - 0x2a = 0x6c` (`'l'`).
-* **`xor` is its own inverse:** `(x ^ key) ^ key == x`. If `xor BYTE PTR [rax], 0x2a; cmp BYTE PTR [rax], 0x4b`, reverse it with `0x4b ^ 0x2a = 0x61` (`'a'`).
-* **`shl` ↔ `shr`:** Undo left shift by `n` with right shift by `n` (assuming no high bits were lost).
-* **Order matters:** Undo the *last* transformation first (for `(x + 5) ^ 0x2a == target`, undo `^ 0x2a` first, then `- 5`).
+- **`add` ↔ `sub`:** `add BYTE PTR [rax], 0x2a` followed by `cmp BYTE PTR [rax], 0x96` → `0x96 - 0x2a = 0x6c` (`'l'`).
+- **`xor` is its own inverse:** `(x ^ key) ^ key == x`. If `xor BYTE PTR [rax], 0x2a; cmp BYTE PTR [rax], 0x4b`, reverse it with `0x4b ^ 0x2a = 0x61` (`'a'`).
+- **`shl` ↔ `shr`:** Undo left shift by `n` with right shift by `n` (assuming no high bits were lost).
+- **Order matters:** Undo the *last* transformation first (for `(x + 5) ^ 0x2a == target`, undo `^ 0x2a` first, then `- 5`).
 
 ### Integer Multiplication & Division (`mul`, `imul`, `div`, `idiv`)
 
@@ -556,24 +561,24 @@ When reverse-engineering a binary that transforms input before a `cmp`, **work b
 flowchart LR
     subgraph PREP ["1. Prepare 128-Bit Dividend (rdx:rax)"]
         direction LR
-        RAX_IN("<b>rax</b><br/>64-bit dividend")
-        RDX_IN("<b>rdx</b><br/>Unsigned: xor rdx, rdx<br/>Signed: cqo (sign-extend)")
+        RAX_IN("<b>rax (Low 64b)</b><br/>Load 64-bit dividend")
+        RDX_IN("<b>rdx (High 64b)</b><br/>Unsigned: xor rdx, rdx<br/>Signed: cqo (sign-extend)")
         RAX_IN --- RDX_IN
     end
 
-    OP("<b>2. div rbx / idiv rbx</b><br/>Divisor in register<br/>(no immediates!)")
+    OP("<b>2. div rbx / idiv rbx</b><br/>Divisor in reg/mem<br/>(NO immediates!)")
 
     subgraph OUT ["3. Hardware Outputs"]
         direction LR
-        QUOT("<b>rax = Quotient</b><br/>dividend / rbx")
-        REM("<b>rdx = Remainder</b><br/>dividend % rbx")
+        QUOT("<b>rax = Quotient</b><br/>rdx:rax / rbx")
+        REM("<b>rdx = Remainder</b><br/>rdx:rax % rbx<br/>(used by itoa mod 10)")
         QUOT --- REM
     end
 
-    TRAP("<b>SIGFPE Crash!</b><br/>If rbx == 0 or<br/>garbage left in rdx")
+    TRAP("<b>SIGFPE (Signal 8)!</b><br/>If rbx == 0, quotient > 64b,<br/>or garbage left in rdx")
 
     PREP --> OP --> OUT
-    OP -. "Error" .-> TRAP
+    OP -. "Overflow / Div 0" .-> TRAP
 
     classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
     classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
@@ -589,9 +594,10 @@ flowchart LR
     style PREP fill:#ffffff,stroke:#cbd5e1,stroke-width:1.5px,color:#475569
     style OUT fill:#f8fafc,stroke:#10b981,stroke-width:1.5px,stroke-dasharray: 5 5,color:#065f46
 ```
-* **Two/three-operand `imul` (Signed Multiply):** Works on any general-purpose register without touching `rdx` (`imul rax, 10`, `imul rax, rbx`, `imul rax, rdi, 10`).
-* **Single-operand `mul rbx` (Unsigned 128-bit Multiply):** Multiplies `rax * rbx` and stores the full 128-bit product across `rdx:rax` (upper 64 bits in `rdx`, lower 64 bits in `rax`).
-* **`div` / `idiv` (Unsigned / Signed Divide):** Expects a **128-bit dividend** in `rdx:rax`:
+
+- **Two/three-operand `imul` (Signed Multiply):** Works on any general-purpose register without touching `rdx` (`imul rax, 10`, `imul rax, rbx`, `imul rax, rdi, 10`).
+- **Single-operand `mul rbx` (Unsigned 128-bit Multiply):** Multiplies `rax * rbx` and stores the full 128-bit product across `rdx:rax` (upper 64 bits in `rdx`, lower 64 bits in `rax`).
+- **`div` / `idiv` (Unsigned / Signed Divide):** Expects a **128-bit dividend** in `rdx:rax`:
   1. Load the 64-bit dividend into `rax`.
   2. Clear `rdx` (`xor rdx, rdx`) for unsigned `div`, or sign-extend `rax` into `rdx` (`cqo`) for signed `idiv`. **Forgetting this leaves garbage in `rdx`, causing wrong results or `SIGFPE` (**Sig**nal: **F**loating-**P**oint **E**xception — historical name also used for integer divide-by-zero/overflow).**
   3. Load the divisor into a register (no immediates!) and execute `div rbx` (or `idiv rbx`): **quotient** → `rax`, **remainder** → `rdx`.
@@ -603,20 +609,20 @@ flowchart LR
 ```mermaid
 %%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
-    BIN("<b>ELF Binary</b><br/>on disk")
+    BIN("<b>ELF Binary</b><br/>on disk<br/>(check SUID bit)")
 
-    subgraph STATIC ["Static Analysis (Never Runs Binary)"]
+    subgraph STATIC ["Static Analysis (Safe — Never Executes Binary)"]
         direction LR
-        META("<b>file · readelf · ldd</b><br/>Arch, PIE, NX, .so libs")
-        CODE("<b>objdump -d -M intel</b><br/>Disassemble .text")
-        STRS("<b>strings · nm · xxd</b><br/>.rodata & symbols")
+        META("<b>file · readelf -lS · ldd</b><br/>64-bit, PIE, NX, .so libs")
+        CODE("<b>objdump -d -M intel</b><br/>Disassemble .text opcodes<br/>(0f 05 = syscall)")
+        STRS("<b>strings · nm -D · xxd</b><br/>.rodata literals, symbols,<br/>raw hex/ASCII dump")
         META --- CODE --- STRS
     end
 
     subgraph DYNAMIC ["Dynamic Analysis (Runs Binary — Drops SUID!)"]
         direction LR
-        TRACE("<b>strace / ltrace</b><br/>Log syscalls / libc calls")
-        GDB("<b>gdb (si / x / b)</b><br/>Live regs & memory")
+        TRACE("<b>strace / ltrace</b><br/>Log raw Linux syscalls<br/>or libc calls (printf)")
+        GDB("<b>gdb (starti / si / x / b)</b><br/>Live regs, stack & memory<br/>Patches 0xCC (int3)")
         TRACE --- GDB
     end
 
@@ -655,11 +661,13 @@ Before running or debugging a compiled binary, inspect its static layout on disk
 | **`ltrace ./binary`** (*Library-call Trace*) | Dynamic | Traces calls to shared **C library functions** (`printf`, `malloc`, `strcmp`) in dynamically linked binaries. |
 
 ### Finding Hardcoded Strings & Data in `.rodata`
+
 Values checked by a program aren't always immediate operands inside instructions—hardcoded strings usually live in **`.rodata`**. Three ways to inspect them:
 1. **GDB (`si` + `x`):** Step to the comparison instruction and examine the register holding the pointer (e.g., `x/s $rsi` or `x/s $rdi`).
 2. **`strings ./binary`:** Lists all printable strings in the binary (pipe to `grep` to filter noise).
 3. **`objdump -s -j .rodata ./binary`:** Dumps `.rodata` raw hex + ASCII directly without running the binary.
 
+> [!WARNING]
 > **SUID Privilege-Drop Gotcha:** A **SUID** binary runs with its owner's elevated privileges, but **attaching `gdb`, `strace`, or `ltrace` drops SUID privileges**—so privileged operations inside the binary will fail when run under a debugger. Use `objdump`/`gdb` to analyze the binary, then run it directly from the shell when elevated privileges are required.
 
 ---
@@ -667,9 +675,10 @@ Values checked by a program aren't always immediate operands inside instructions
 ## 6. Linux System Calls, File I/O & Memory Mapping
 
 ### What Is a System Call?
+
 The CPU enforces two hardware privilege levels:
-* **User Mode (Ring 3):** Where normal applications run—cannot directly touch disk, network, physical RAM, or other processes.
-* **Kernel Mode (Ring 0):** Where the Linux kernel runs with full hardware access.
+- **User Mode (Ring 3):** Where normal applications run—cannot directly touch disk, network, physical RAM, or other processes.
+- **Kernel Mode (Ring 0):** Where the Linux kernel runs with full hardware access.
 
 A **system call (syscall)** is the controlled interface allowing Ring 3 code to ask the Ring 0 kernel to perform a privileged operation (opening files, mapping memory, reading sockets, spawning processes, exiting).
 
@@ -680,19 +689,19 @@ A **system call (syscall)** is the controlled interface allowing Ring 3 code to 
 flowchart LR
     subgraph RING3 ["User Mode — Ring 3 (Unprivileged)"]
         direction LR
-        PREP("<b>1. Load Registers</b><br/>rax = syscall # (e.g. 1=write)<br/>rdi, rsi, rdx, r10, r8, r9")
+        PREP("<b>1. Load Registers</b><br/>rax = syscall # (0=read, 1=write, 60=exit)<br/>Args: rdi, rsi, rdx, r10, r8, r9<br/>(r10 replaces rcx!)")
     end
 
     subgraph KERNEL ["CPU Hardware Trap & Kernel Mode — Ring 0 (Privileged)"]
         direction LR
-        TRAP("<b>2. syscall</b><br/>CPU saves: rcx ← rip, r11 ← rflags<br/>Switches Ring 3 → Ring 0")
-        KERN("<b>3. Linux Kernel</b><br/>Validates args & runs syscall<br/>sysret restores rip/rflags → Ring 3")
+        TRAP("<b>2. syscall (0f 05)</b><br/>CPU saves: rcx ← rip, r11 ← rflags<br/>Switches Ring 3 → Ring 0")
+        KERN("<b>3. Linux Kernel</b><br/>Validates pointers & perms<br/>Runs op · sysret → Ring 3")
         TRAP --> KERN
     end
 
     subgraph RETURN ["Back in User Mode — Ring 3"]
         direction LR
-        RET("<b>4. Resume User Code</b><br/>rax = bytes / fd or -errno<br/>rbx, rsp, rbp, r12–r15 preserved")
+        RET("<b>4. Resume User Code</b><br/>rax = result or -errno (-1..-4095)<br/>rbx, rsp, rbp, r12–r15 preserved")
     end
 
     PREP --> TRAP
@@ -716,21 +725,23 @@ flowchart LR
 
 *(Because `syscall` overwrites `rcx` and `r11` in hardware, Linux syscalls use `r10` instead of `rcx` for the 4th argument.)*
 
-* **Raw Syscall Errors (`-errno`):** Unlike C library wrappers (which return `-1` and set thread-local `errno`), raw Linux syscalls return values between **`-1` and `-4095`** (`-errno`) directly in `rax` on failure—for example, `-2` (`-ENOENT` — **E**rror: **No** such **Ent**ry), `-9` (`-EBADF` — **E**rror: **Bad** **F**ile descriptor), `-13` (`-EACCES` — **E**rror: **Acces**s denied), `-14` (`-EFAULT` — **E**rror: Bad address **Fault**).
+- **Raw Syscall Errors (`-errno`):** Unlike C library wrappers (which return `-1` and set thread-local `errno`), raw Linux syscalls return values between **`-1` and `-4095`** (`-errno`) directly in `rax` on failure—for example, `-2` (`-ENOENT` — **E**rror: **No** such **Ent**ry), `-9` (`-EBADF` — **E**rror: **Bad** **F**ile descriptor), `-13` (`-EACCES` — **E**rror: **Acces**s denied), `-14` (`-EFAULT` — **E**rror: Bad address **Fault**).
 
 ### File Descriptors, Pipes & Chaining Syscalls
+
 Opening a file, pipe, or socket returns the lowest unused non-negative integer **file descriptor (`fd`)**, starting at `3`. Every process inherits three open descriptors:
-* **`0` (`stdin`):** Standard input
-* **`1` (`stdout`):** Standard output
-* **`2` (`stderr`):** Standard error
+- **`0` (`stdin`):** Standard input
+- **`1` (`stdout`):** Standard output
+- **`2` (`stderr`):** Standard error
 
 **Core I/O Patterns:**
-* **`open` → `read`:** Move the returned `fd` from `rax` into `rdi` (`mov rdi, rax`) *before* setting `rax = 0` for `SYS_read`.
-* **`read` → `write` ("Read Exact"):** `read` returns the **actual bytes read** in `rax`. Move `rax` into `rdx` (`mov rdx, rax`) *before* setting `rax = 1` for `SYS_write` so you write back the exact count.
-* **Shell Redirection & Pipes (`pipe` + `dup2`):** `pipe(int fds[2])` creates a unidirectional kernel buffer (`fds[0]` = read end, `fds[1]` = write end). `dup2(oldfd, newfd)` makes `newfd` (e.g., `0` or `1`) alias `oldfd`—this is how shells wire `cmd1 | cmd2` and `cmd > out.txt` between `fork()` and `execve()`.
-* **Exit Codes:** Linux reports only the **low 8 bits** (`0`–`255`) of `rdi` from `SYS_exit`, readable in the shell via `echo $?`. Always invoke `SYS_exit` (`rax = 60`) at the end of a standalone program so execution doesn't fall off into garbage memory (`SIGSEGV`).
+- **`open` → `read`:** Move the returned `fd` from `rax` into `rdi` (`mov rdi, rax`) *before* setting `rax = 0` for `SYS_read`.
+- **`read` → `write` ("Read Exact"):** `read` returns the **actual bytes read** in `rax`. Move `rax` into `rdx` (`mov rdx, rax`) *before* setting `rax = 1` for `SYS_write` so you write back the exact count.
+- **Shell Redirection & Pipes (`pipe` + `dup2`):** `pipe(int fds[2])` creates a unidirectional kernel buffer (`fds[0]` = read end, `fds[1]` = write end). `dup2(oldfd, newfd)` makes `newfd` (e.g., `0` or `1`) alias `oldfd`—this is how shells wire `cmd1 | cmd2` and `cmd > out.txt` between `fork()` and `execve()`.
+- **Exit Codes:** Linux reports only the **low 8 bits** (`0`–`255`) of `rdi` from `SYS_exit`, readable in the shell via `echo $?`. Always invoke `SYS_exit` (`rax = 60`) at the end of a standalone program so execution doesn't fall off into garbage memory (`SIGSEGV`).
 
 ### Hardcoding Strings for Syscalls (3 Ways)
+
 Syscalls like `open` expect a **pointer** to a NUL-terminated string (`0x00` marks the end):
 1. **Byte-by-byte on the stack:** `mov BYTE PTR [rsp+0], '/'; ...; mov BYTE PTR [rsp+5], 0; mov rdi, rsp`.
 2. **Reversed little-endian `push`:** `movabs rax, ...; push rax; mov rdi, rsp` (see Section 8).
@@ -774,21 +785,21 @@ By default, the CPU executes instructions sequentially. **Control flow** instruc
 ```mermaid
 %%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
-    CMP("<b>cmp a, b / test a, b</b><br/>Computes a-b or a&amp;b<br/>Discards result")
+    CMP("<b>cmp a, b / test a, b</b><br/>Computes a-b or a&amp;b<br/>Discards result · Updates rflags<br/>(mov/lea/jmp preserve flags)")
 
     subgraph FLAGS ["rflags Status Bits"]
         direction LR
-        ZF("<b>ZF</b><br/>Result == 0")
-        CF("<b>CF</b><br/>Unsigned borrow")
-        SFOF("<b>SF / OF</b><br/>Signed sign/overflow")
+        ZF("<b>ZF (Zero)</b><br/>Result == 0")
+        CF("<b>CF (Carry)</b><br/>Unsigned borrow")
+        SFOF("<b>SF / OF</b><br/>Signed sign &amp; overflow")
         ZF --- CF --- SFOF
     end
 
-    subgraph BRANCH ["Conditional Jumps"]
+    subgraph BRANCH ["Branching & Branchless Capture"]
         direction LR
-        EQ("<b>je / jne</b><br/>Checks ZF")
-        UNS("<b>ja / jb</b><br/>Unsigned (CF)")
-        SGN("<b>jg / jl</b><br/>Signed (SF, OF)")
+        EQ("<b>je / jne · setz</b><br/>Checks ZF<br/>(Equal / Zero)")
+        UNS("<b>ja / jb / jae / jbe</b><br/>Unsigned (CF, ZF)")
+        SGN("<b>jg / jl / jge / jle</b><br/>Signed (SF, OF, ZF)")
         EQ --- UNS --- SGN
     end
 
@@ -809,28 +820,31 @@ flowchart LR
     style FLAGS fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
     style BRANCH fill:#ffffff,stroke:#cbd5e1,stroke-width:1.5px,color:#475569
 ```
-* **Zero Flag (`ZF`):** `1` if the result was zero.
-* **Sign Flag (`SF`):** `1` if the result was negative (MSB is `1`).
-* **Carry Flag (`CF`):** `1` if an **unsigned** operation overflowed or borrowed.
-* **Overflow Flag (`OF`):** `1` if a **signed** two's-complement operation overflowed.
+
+- **Zero Flag (`ZF`):** `1` if the result was zero.
+- **Sign Flag (`SF`):** `1` if the result was negative (MSB is `1`).
+- **Carry Flag (`CF`):** `1` if an **unsigned** operation overflowed or borrowed.
+- **Overflow Flag (`OF`):** `1` if a **signed** two's-complement operation overflowed.
 
 **Flag-Modifying vs. Flag-Preserving Rules:**
-* **`cmp a, b`:** Computes `a - b`, updates `ZF`, `SF`, `CF`, `OF`, and discards the result. **Memory rule:** at most *one* operand may be a memory dereference (`cmp [rax], [rbx]` is illegal—load one into a register first).
-* **`test a, b`:** Computes `a & b`, updates `ZF` and `SF` (clears `CF`/`OF`), and discards the result (`test rax, rax` checks `rax == 0`).
-* **Preserves ALL flags:** `mov`, `lea`, `push`, `pop`, `jmp`, `loop`, `nop` (`0x90`, 1-byte no-op used for alignment/padding).
-* **Partial update gotcha:** `inc` and `dec` update `ZF`, `SF`, and `OF`, but **do NOT modify `CF`** (useful in multi-word addition loops).
+- **`cmp a, b`:** Computes `a - b`, updates `ZF`, `SF`, `CF`, `OF`, and discards the result. **Memory rule:** at most *one* operand may be a memory dereference (`cmp [rax], [rbx]` is illegal—load one into a register first).
+- **`test a, b`:** Computes `a & b`, updates `ZF` and `SF` (clears `CF`/`OF`), and discards the result (`test rax, rax` checks `rax == 0`).
+- **Preserves ALL flags:** `mov`, `lea`, `push`, `pop`, `jmp`, `loop`, `nop` (`0x90`, 1-byte no-op used for alignment/padding).
+- **Partial update gotcha:** `inc` and `dec` update `ZF`, `SF`, and `OF`, but **do NOT modify `CF`** (useful in multi-word addition loops).
 
 ### Branchless Result Capture (`setcc`)
+
 You can't `mov` directly from `rflags`, so **`setcc`** writes `1` (true) or `0` (false) into an **8-bit register** based on the current flags without jumping:
-* **`setz dil`** ("Set if Zero"): sets `dil = 1` if `ZF == 1`, else `0`.
-* **`setnz dil`** ("Set if Not Zero"): opposite of `setz`.
-* Because `setcc` only writes 1 byte, upper bytes stay unchanged (fine for `exit`, since Linux only uses the low 8 bits of `rdi`; otherwise `xor eax, eax` beforehand).
+- **`setz dil`** ("Set if Zero"): sets `dil = 1` if `ZF == 1`, else `0`.
+- **`setnz dil`** ("Set if Not Zero"): opposite of `setz`.
+- Because `setcc` only writes 1 byte, upper bytes stay unchanged (fine for `exit`, since Linux only uses the low 8 bits of `rdi`; otherwise `xor eax, eax` beforehand).
 
 ### Conditional & Unconditional Jumps
-* **Labels (`fail:`, `loop:`):** Mark addresses in code without emitting machine bytes.
-* **Taking the branch vs. Falling through:** If the jump condition holds, execution jumps to the label ("takes the branch"); otherwise it continues to the next instruction ("falls through").
-* **Jump Types:** **Relative** (signed offset from `rip`—short 8-bit or near 32-bit), **Absolute** (fixed address via register), and **Indirect** (`jmp rax` / `jmp [addr]`).
-* **Loops:** Repeat a block by updating state (`inc rdi`, `inc rcx`), testing an exit condition (e.g., NUL byte `0x00` or counter), and jumping backward with `jmp loop` (or `loop label`, which decrements `rcx` and jumps while `rcx != 0` without touching `rflags`).
+
+- **Labels (`fail:`, `loop:`):** Mark addresses in code without emitting machine bytes.
+- **Taking the branch vs. Falling through:** If the jump condition holds, execution jumps to the label ("takes the branch"); otherwise it continues to the next instruction ("falls through").
+- **Jump Types:** **Relative** (signed offset from `rip`—short 8-bit or near 32-bit), **Absolute** (fixed address via register), and **Indirect** (`jmp rax` / `jmp [addr]`).
+- **Loops:** Repeat a block by updating state (`inc rdi`, `inc rcx`), testing an exit condition (e.g., NUL byte `0x00` or counter), and jumping backward with `jmp loop` (or `loop label`, which decrements `rcx` and jumps while `rcx != 0` without touching `rflags`).
 
 | Instruction | Condition Tested | Signed vs. Unsigned | Flags Checked |
 | :--- | :--- | :--- | :--- |
@@ -847,6 +861,7 @@ You can't `mov` directly from `rflags`, so **`setcc`** writes `1` (true) or `0` 
 | `jle` / `jng` | Less or Equal (`a <= b`) | **Signed** | `ZF == 1` or `SF != OF` |
 
 ### Jump Tables (`switch` — Conditionals Without Conditionals)
+
 Instead of chaining dozens of `cmp`/`jne` pairs, compilers implement dense `switch` statements with an array of 8-byte code pointers in memory indexed directly by the input value:
 
 ```asm
@@ -856,7 +871,7 @@ mov rax, [rax*8 + 0x402000]      # Fetch 8-byte handler address from jump table
 jmp rax                          # Indirect jump to that case
 ```
 
-* **Inspecting a Jump Table in GDB:** `objdump` tries to disassemble jump table data as garbage instructions. Instead, dump the table in GDB with `x/256a 0x402000` (256 8-byte addresses). Recover the input index of any slot from its **slot address** (left column of `x/a` output):
+- **Inspecting a Jump Table in GDB:** `objdump` tries to disassemble jump table data as garbage instructions. Instead, dump the table in GDB with `x/256a 0x402000` (256 8-byte addresses). Recover the input index of any slot from its **slot address** (left column of `x/a` output):
 
 $$
 \text{index} = \frac{\text{slot address} - \text{table base}}{8}
@@ -868,15 +883,17 @@ $$
 
 **Endianness** defines the order in which multi-byte integers are laid out across sequential 1-byte memory addresses:
 
-* **Little-Endian (x86-64 Host Byte Order):** **Least significant byte (LSB)** at the lowest address (`0x12345678` → `78 56 34 12`).
-* **Big-Endian (Network Byte Order):** **Most significant byte (MSB)** at the lowest address (`0x12345678` → `12 34 56 78`). Required by TCP/IP headers (IPv4 addresses, TCP ports).
-* **Byte-Swapping:** In C, convert between host and network byte order with `htons`/`ntohs` (**H**ost-**to**-**N**etwork **S**hort, 16-bit) and `htonl`/`ntohl` (**L**ong, 32-bit). In x86-64 assembly, **`bswap eax`** (**B**yte **Swap**) / **`bswap rax`** reverses all 4 or 8 bytes in a single instruction (use `rol ax, 8` or `xchg ah, al` for 16-bit).
+- **Little-Endian (x86-64 Host Byte Order):** **Least significant byte (LSB)** at the lowest address (`0x12345678` → `78 56 34 12`).
+- **Big-Endian (Network Byte Order):** **Most significant byte (MSB)** at the lowest address (`0x12345678` → `12 34 56 78`). Required by TCP/IP headers (IPv4 addresses, TCP ports).
+- **Byte-Swapping:** In C, convert between host and network byte order with `htons`/`ntohs` (**H**ost-**to**-**N**etwork **S**hort, 16-bit) and `htonl`/`ntohl` (**L**ong, 32-bit). In x86-64 assembly, **`bswap eax`** (**B**yte **Swap**) / **`bswap rax`** reverses all 4 or 8 bytes in a single instruction (use `rol ax, 8` or `xchg ah, al` for 16-bit).
 
 ### Why Little-Endian?
-* **ALU Arithmetic:** Multi-byte addition and carries naturally start at the lowest byte and propagate upward.
-* **Pointer Casting:** Reading a 4-byte `int` as a 1-byte `char` or 2-byte `short` uses the **exact same memory address**—just fewer bytes.
+
+- **ALU Arithmetic:** Multi-byte addition and carries naturally start at the lowest byte and propagate upward.
+- **Pointer Casting:** Reading a 4-byte `int` as a 1-byte `char` or 2-byte `short` uses the **exact same memory address**—just fewer bytes.
 
 ### Multi-Byte Size Examples & The Read-Width Reversal Rule
+
 Single bytes have no byte order. Zero-padding a value to a wider size places `00` bytes at the **higher addresses** in little-endian:
 
 | Size | Hex Value | Big-Endian Bytes | Little-Endian Bytes (x86) |
@@ -886,10 +903,10 @@ Single bytes have no byte order. Zero-padding a value to a wider size places `00
 | **32-bit (4 bytes)** | `0x44434241` | `44 43 42 41` | `41 42 43 44` |
 | **64-bit (8 bytes)** | `0x0000000044434241` | `00 00 00 00 44 43 42 41` | `41 42 43 44 00 00 00 00` |
 
-* **Reversal Unit = Read Size:** Only the bytes inside *each individual load* reverse—multi-chunk reads keep the chunks themselves in address order! Given memory `11 22 33 44 55 66 77 88` at `[rdi]`:
-  * 64-bit read `mov rsi, [rdi]` → `0x8877665544332211` (all 8 bytes reversed).
-  * Two 32-bit reads `mov esi, [rdi]` → `0x44332211` and `mov edx, [rdi+4]` → `0x88776655` (each 4-byte dword reversed independently; dwords stay in address order).
-  * 1-byte reads (`mov al, [rdi+k]`) reverse nothing at all.
+- **Reversal Unit = Read Size:** Only the bytes inside *each individual load* reverse—multi-chunk reads keep the chunks themselves in address order! Given memory `11 22 33 44 55 66 77 88` at `[rdi]`:
+  - 64-bit read `mov rsi, [rdi]` → `0x8877665544332211` (all 8 bytes reversed).
+  - Two 32-bit reads `mov esi, [rdi]` → `0x44332211` and `mov edx, [rdi+4]` → `0x88776655` (each 4-byte dword reversed independently; dwords stay in address order).
+  - 1-byte reads (`mov al, [rdi+k]`) reverse nothing at all.
 
 ### Memory Order vs. Register Values
 
@@ -898,16 +915,16 @@ Single bytes have no byte order. Zero-padding a value to a wider size places `00
 flowchart LR
     subgraph MEM ["RAM Bytes: Low Addr [rdi+0] ──► High Addr [rdi+3]"]
         direction LR
-        B0("<b>[rdi+0]</b><br/>0x41 ('A')<br/>LSB")
+        B0("<b>[rdi+0]</b><br/>0x41 ('A')<br/>LSB (lowest addr)")
         B1("<b>[rdi+1]</b><br/>0x42 ('B')")
         B2("<b>[rdi+2]</b><br/>0x43 ('C')")
-        B3("<b>[rdi+3]</b><br/>0x44 ('D')<br/>MSB")
+        B3("<b>[rdi+3]</b><br/>0x44 ('D')<br/>MSB (highest addr)")
         B0 --- B1 --- B2 --- B3
     end
 
-    LOAD("<b>mov eax, [rdi]</b><br/>4-byte little-endian load")
+    LOAD("<b>mov eax, [rdi]</b><br/>4-byte little-endian load<br/>(bswap eax for Big-Endian)")
 
-    REG("<b>eax Register</b><br/>0x44434241<br/>MSB on left · LSB on right")
+    REG("<b>eax Register</b><br/>0x44434241<br/>MSB on left · LSB on right<br/>(Reversal unit = load size)")
 
     MEM --> LOAD --> REG
 
@@ -925,6 +942,7 @@ flowchart LR
     class REG code
     style MEM fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,stroke-dasharray: 5 5,color:#065f46
 ```
+
 Endianness only exists **in memory** (hex dumps, debuggers, raw buffers). Pushing and popping a register preserves its value automatically. The main trap is translating between raw memory order and hex register printouts:
 
 ```text
@@ -934,37 +952,39 @@ After `mov rax, [rdi]`:       rax = 0x4847464544434241
 
 The bytes never moved—the CPU simply treats `[rdi+0]` (`0x41`) as the least significant byte of `rax`, which prints on the far right in hex.
 
+> [!NOTE]
 > **The "Word" Collision:** In x86 assembly, a `WORD` is **always 16 bits** (legacy 8086; also called a `short`). In general computer architecture, a **machine word** means the CPU's native register width (64 bits on x86-64).
 
 ### Struct Alignment, Padding & Reconstructing Structs
-* **Natural Alignment & Padding:** Compilers align fields to multiples of their size (2-byte `short` on even addresses, 4-byte `int` on multiples of 4, 8-byte `long`/pointers on multiples of 8) and pad the end of the struct to a multiple of its largest field's alignment:
+
+- **Natural Alignment & Padding:** Compilers align fields to multiples of their size (2-byte `short` on even addresses, 4-byte `int` on multiples of 4, 8-byte `long`/pointers on multiples of 8) and pad the end of the struct to a multiple of its largest field's alignment:
   ```c
   struct S { char a; int b; char c; };
   // Offset 0: a (1B) | Offset 1..3: padding (3B) | Offset 4..7: b (4B) | Offset 8: c (1B) | Offset 9..11: padding (3B)
   // sizeof(struct S) == 12 bytes (not 6!) — reorder fields largest-to-smallest to minimize padding.
   ```
-* **Constructing Null-Terminated Strings on the Stack:** Reverse ASCII bytes in an immediate literal before pushing:
+- **Constructing Null-Terminated Strings on the Stack:** Reverse ASCII bytes in an immediate literal before pushing:
   ```asm
   movabs rax, 0x0000007478742e61  # Reversed: '\0','\0','\0','t','x','t','.','a'
   push rax                        # Memory at [rsp]: 61 2e 74 78 74 00 00 00 ("a.txt\0")
   mov rdi, rsp                    # rdi points to a valid C-style NUL-terminated string
   ```
-* **Reconstructing Structs from Disassembly:** Compiled code may check struct fields in *any* order (e.g., `[rdi+12]` before `[rdi+0]`). Always record each field's **width** (`rax`/`eax`/`ax`/`al`), **offset** (`[rdi+X]`), and **immediate value**, endian-reverse each value according to its own width, and place it at `[rdi+X]`.
+- **Reconstructing Structs from Disassembly:** Compiled code may check struct fields in *any* order (e.g., `[rdi+12]` before `[rdi+0]`). Always record each field's **width** (`rax`/`eax`/`ax`/`al`), **offset** (`[rdi+X]`), and **immediate value**, endian-reverse each value according to its own width, and place it at `[rdi+X]`.
 
 ---
 
 ## 9. Extended Data Movement & String Primitives
 
-* **Zero Extension (`movzx`):** Copies a smaller unsigned integer into a wider register and fills upper bits with `0` (e.g., `movzx eax, BYTE PTR [rdi]` turns `0x7f` into `0x000000000000007f`).
-* **Sign Extension (`movsx` / `movsxd`):** Copies a smaller signed two's-complement integer into a wider register and replicates its sign bit across upper bits so negative values stay negative (`movsx rax, BYTE PTR [rdi]` turns `-1` (`0xff`) into `0xffffffffffffffff`; `movsxd rax, eax` sign-extends 32-bit to 64-bit).
-* **Accumulator Sign Extension (`cdq` — **C**onvert **D**word to **Q**word / `cqo` — **C**onvert **Q**word to **O**ctword):** `cdq` sign-extends `eax` into `edx:eax`; `cqo` sign-extends `rax` into `rdx:rax` (required right before signed `idiv`).
-* **Conditional Move (`cmovcc`):** Copies a register only if a flag condition holds (e.g., `cmovg rax, rbx`), avoiding branch-misprediction stalls.
-* **Atomic Swap (`xchg`):** Swaps two registers (`xchg rax, rbx`) or a register and memory (`xchg [rdi], rax`, implicitly atomic with a hardware bus `LOCK`).
-* **Hardware String Primitives (`rep` — **Rep**eat family):** Clear the Direction Flag with `cld` (**Cl**ear **D**irection Flag) beforehand so pointers increment upward:
-  * `rep movsb`: copies `rcx` bytes from `[rsi]` to `[rdi]` (hardware `memcpy`).
-  * `rep stosb`: fills `rcx` bytes at `[rdi]` with `al` (hardware `memset`).
-  * `repz cmpsb`: compares up to `rcx` bytes at `[rsi]` and `[rdi]` while equal (hardware `memcmp`).
-  * `repnz scasb`: scans up to `rcx` bytes at `[rdi]` until matching `al` (e.g., `al = 0` for hardware `strlen`).
+- **Zero Extension (`movzx`):** Copies a smaller unsigned integer into a wider register and fills upper bits with `0` (e.g., `movzx eax, BYTE PTR [rdi]` turns `0x7f` into `0x000000000000007f`).
+- **Sign Extension (`movsx` / `movsxd`):** Copies a smaller signed two's-complement integer into a wider register and replicates its sign bit across upper bits so negative values stay negative (`movsx rax, BYTE PTR [rdi]` turns `-1` (`0xff`) into `0xffffffffffffffff`; `movsxd rax, eax` sign-extends 32-bit to 64-bit).
+- **Accumulator Sign Extension (`cdq` — **C**onvert **D**word to **Q**word / `cqo` — **C**onvert **Q**word to **O**ctword):** `cdq` sign-extends `eax` into `edx:eax`; `cqo` sign-extends `rax` into `rdx:rax` (required right before signed `idiv`).
+- **Conditional Move (`cmovcc`):** Copies a register only if a flag condition holds (e.g., `cmovg rax, rbx`), avoiding branch-misprediction stalls.
+- **Atomic Swap (`xchg`):** Swaps two registers (`xchg rax, rbx`) or a register and memory (`xchg [rdi], rax`, implicitly atomic with a hardware bus `LOCK`).
+- **Hardware String Primitives (`rep` — **Rep**eat family):** Clear the Direction Flag with `cld` (**Cl**ear **D**irection Flag) beforehand so pointers increment upward:
+  - `rep movsb`: copies `rcx` bytes from `[rsi]` to `[rdi]` (hardware `memcpy`).
+  - `rep stosb`: fills `rcx` bytes at `[rdi]` with `al` (hardware `memset`).
+  - `repz cmpsb`: compares up to `rcx` bytes at `[rsi]` and `[rdi]` while equal (hardware `memcmp`).
+  - `repnz scasb`: scans up to `rcx` bytes at `[rdi]` until matching `al` (e.g., `al = 0` for hardware `strlen`).
 
 ---
 
@@ -973,29 +993,32 @@ The bytes never moved—the CPU simply treats `[rdi+0]` (`0x41`) as the least si
 Linux on x86-64 enforces the **System V AMD64 ABI** (**A**pplication **B**inary **I**nterface) so C code, shared libraries, and assembly interoperate cleanly:
 
 ### How `call`, `ret` & `leave` Work
-* **`call target`:** Pushes the next instruction's address (`rip`) onto the stack (`sub rsp, 8; mov [rsp], next_rip`) and jumps to `target`.
-* **`ret`:** Pops the saved return address from `[rsp]` back into `rip` (`mov rip, [rsp]; add rsp, 8`).
-* **`leave`:** Shorthand epilogue instruction equivalent to `mov rsp, rbp; pop rbp`.
+
+- **`call target`:** Pushes the next instruction's address (`rip`) onto the stack (`sub rsp, 8; mov [rsp], next_rip`) and jumps to `target`.
+- **`ret`:** Pops the saved return address from `[rsp]` back into `rip` (`mov rip, [rsp]; add rsp, 8`).
+- **`leave`:** Shorthand epilogue instruction equivalent to `mov rsp, rbp; pop rbp`.
 
 ### Register Ownership, Floating-Point, Variadics & Stack Alignment
-* **Integer/Pointer Arguments:** First six in **`rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`**; extras pushed onto the stack right-to-left.
-* **Floating-Point Arguments:** First eight in **`xmm0`–`xmm7`**; return value in **`xmm0`**.
-* **Variadic Functions (`printf`, `scanf`):** Before calling a variadic function, set **`al`** to the number of vector (`xmm`) arguments passed (`xor eax, eax` when passing zero floats).
-* **Integer Return Value:** **`rax`** (plus `rdx` for 128-bit values).
-* **Caller-Saved (Volatile):** `rax`, `rdi`, `rsi`, `rdx`, `rcx`, `r8`–`r11`, `xmm0`–`xmm15`. Callee may overwrite freely; caller must `push`/`pop` around `call` if needed.
-* **Callee-Saved (Non-Volatile):** `rbx`, `rbp`, `rsp`, `r12`–`r15`. Callee must save in its prologue and restore before `ret`.
-* **Why 16-Byte Stack Alignment Matters:** Immediately before `call`, `rsp` must be 16-byte aligned (`rsp % 16 == 0`). Because `call` pushes an 8-byte return address, `rsp % 16 == 8` on entry; `push rbp` restores 16-byte alignment. Violating this causes `SIGSEGV` inside `libc` functions (like `printf`) that execute aligned 16-byte SSE instructions (`movaps` — **Mov**e **A**ligned **P**acked **S**ingle-precision).
-* **Frame Pointer Omission (`-fomit-frame-pointer`):** Optimized C code often skips `push rbp; mov rbp, rsp` (especially in leaf functions), addressing locals directly off `rsp` and freeing `rbp` as an extra callee-saved register.
+
+- **Integer/Pointer Arguments:** First six in **`rdi`, `rsi`, `rdx`, `rcx`, `r8`, `r9`**; extras pushed onto the stack right-to-left.
+- **Floating-Point Arguments:** First eight in **`xmm0`–`xmm7`**; return value in **`xmm0`**.
+- **Variadic Functions (`printf`, `scanf`):** Before calling a variadic function, set **`al`** to the number of vector (`xmm`) arguments passed (`xor eax, eax` when passing zero floats).
+- **Integer Return Value:** **`rax`** (plus `rdx` for 128-bit values).
+- **Caller-Saved (Volatile):** `rax`, `rdi`, `rsi`, `rdx`, `rcx`, `r8`–`r11`, `xmm0`–`xmm15`. Callee may overwrite freely; caller must `push`/`pop` around `call` if needed.
+- **Callee-Saved (Non-Volatile):** `rbx`, `rbp`, `rsp`, `r12`–`r15`. Callee must save in its prologue and restore before `ret`.
+- **Why 16-Byte Stack Alignment Matters:** Immediately before `call`, `rsp` must be 16-byte aligned (`rsp % 16 == 0`). Because `call` pushes an 8-byte return address, `rsp % 16 == 8` on entry; `push rbp` restores 16-byte alignment. Violating this causes `SIGSEGV` inside `libc` functions (like `printf`) that execute aligned 16-byte SSE instructions (`movaps` — **Mov**e **A**ligned **P**acked **S**ingle-precision).
+- **Frame Pointer Omission (`-fomit-frame-pointer`):** Optimized C code often skips `push rbp; mov rbp, rsp` (especially in leaf functions), addressing locals directly off `rsp` and freeing `rbp` as an extra callee-saved register.
 
 ### Callbacks (Function Pointers) & Register Contention
+
 A function pointer is just a 64-bit code address—call it indirectly via a register (`call rdi`). When two roles compete for the same register, move or save one first:
-* **Callback + argument both need `rdi`:**
+- **Callback + argument both need `rdi`:**
   ```asm
   mov rax, rdi          # Move callback pointer out of rdi first
   mov rdi, 1337         # Now place argument in rdi without clobbering the pointer
   call rax
   ```
-* **Reordering function args (`rdi=buf, rsi=len`) into syscall args (`SYS_write(1, buf, len)`):**
+- **Reordering function args (`rdi=buf, rsi=len`) into syscall args (`SYS_write(1, buf, len)`):**
   ```asm
   mov rdx, rsi          # 3rd arg: len (copy rsi before overwriting it!)
   mov rsi, rdi          # 2nd arg: buf
@@ -1007,38 +1030,31 @@ A function pointer is just a 64-bit code address—call it indirectly via a regi
 ### Standard Stack Frame Layout & Prologue/Epilogue
 
 ```mermaid
-%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
-flowchart LR
-    subgraph SFRAME ["Stack Frame Layout:  Lower Addresses (rsp)  ──────────────────────►  Higher Addresses (Caller)"]
-        direction LR
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#94a3b8', 'primaryTextColor': '#0f172a', 'lineColor': '#64748b', 'classText': '#0f172a'}}}%%
+classDiagram
+    direction LR
+    class StackFrame["Standard Function Stack Frame (High → Low)"] {
+        +[rbp + 16+] : Caller's stack frame & stack args (7th+)
+        +[rbp + 8] : Return Address (8B) — pushed by call (overflow target!)
+        +[rbp + 0] : Saved rbp (8B) ← rbp (restores 16B alignment)
+        +[rbp - 8] : Saved callee-saved reg (e.g. push rbx)
+        +[rbp - 16] : Local variable 1 (8B)
+        +[rbp - 24] : Local buffer / variable 2 ← rsp
+        +[rsp - 128] : 128-byte Red Zone (leaf functions only)
+        +Lower Addrs : Stack grows DOWN ↓
+    }
+    class ABIContract["System V AMD64 ABI Rules"] {
+        +Alignment : rsp % 16 == 0 right BEFORE call (for movaps)
+        +Int Args : rdi, rsi, rdx, rcx, r8, r9 (return: rax)
+        +Float Args : xmm0–xmm7 (return: xmm0; al = # xmm for printf)
+        +Callee-Saved : rbx, rbp, rsp, r12–r15 (must restore)
+        +Prologue : push rbp; mov rbp, rsp; sub rsp, N
+        +Epilogue : leave (mov rsp, rbp; pop rbp); ret
+    }
+    StackFrame --> ABIContract : governed by
 
-        subgraph CALLEE ["Current Function Frame (Callee)"]
-            direction LR
-            LOCALS("<b>Locals & Buffers</b><br/>[rbp - 16] .. [rsp]<br/>← rsp (sub rsp, 24)")
-            SAVED("<b>Callee-Saved</b><br/>[rbp - 8]<br/>e.g. push rbx")
-            OLDRBP("<b>Saved rbp (8B)</b><br/>[rbp + 0]<br/>← rbp (prologue)")
-            RETADDR("<b>Return Addr (8B)</b><br/>[rbp + 8]<br/>Pushed by call")
-            LOCALS --- SAVED --- OLDRBP --- RETADDR
-        end
-
-        CALLER("<b>Caller's Frame</b><br/>[rbp + 16]+<br/>Outer locals")
-
-        CALLEE --- CALLER
-    end
-
-    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
-    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
-    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
-    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
-    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
-
-    class LOCALS data
-    class SAVED shared
-    class OLDRBP trans
-    class RETADDR danger
-    class CALLER neutral
-    style SFRAME fill:#ffffff,stroke:#cbd5e1,stroke-width:1px,color:#475569
-    style CALLEE fill:#f8fafc,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
+    style StackFrame fill:#f8fafc,stroke:#f59e0b,stroke-width:1.5px
+    style ABIContract fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px
 ```
 
 ```asm
@@ -1061,12 +1077,14 @@ subroutine:
 ## 11. Text Encoding, `atoi`/`itoa`, Calculators & `printf`
 
 ### ASCII
+
 ASCII maps 128 characters to 7-bit values (`0x00`–`0x7F`, stored in 1 byte; reference with `man ascii`):
-* Digits `'0'`–`'9'` are **`0x30` (48)** through **`0x39` (57)**—subtract `'0'` to parse a digit, add `'0'` to format one.
-* Uppercase `'A'`–`'Z'` (`0x41`–`0x5A`) and lowercase `'a'`–`'z'` (`0x61`–`0x7A`) differ only by bit 5 (`0x20`; see Section 4 for case-conversion bit tricks).
-* Key control/syntax bytes: NUL `'\0'` (`0x00`), newline `'\n'` (`0x0a`), carriage return `'\r'` (`0x0d`), space `' '` (`0x20`), minus `'-'` (`0x2d`).
+- Digits `'0'`–`'9'` are **`0x30` (48)** through **`0x39` (57)**—subtract `'0'` to parse a digit, add `'0'` to format one.
+- Uppercase `'A'`–`'Z'` (`0x41`–`0x5A`) and lowercase `'a'`–`'z'` (`0x61`–`0x7A`) differ only by bit 5 (`0x20`; see Section 4 for case-conversion bit tricks).
+- Key control/syntax bytes: NUL `'\0'` (`0x00`), newline `'\n'` (`0x0a`), carriage return `'\r'` (`0x0d`), space `' '` (`0x20`), minus `'-'` (`0x2d`).
 
 ### Unicode, UTF-8 & Other Encodings
+
 **Unicode** assigns a unique **code point** (`U+0000` through `U+10FFFF`) to every character across all writing systems and emoji. **UTF-8** is the variable-width byte encoding used on Linux and the web:
 
 | Byte Length | Code Point Range | Bit Pattern | Example |
@@ -1076,17 +1094,18 @@ ASCII maps 128 characters to 7-bit values (`0x00`–`0x7F`, stored in 1 byte; re
 | **3 bytes** | `U+0800`–`U+FFFF` | `1110xxxx 10xxxxxx 10xxxxxx` | `'€'` (`U+20AC`) → `E2 82 AC` |
 | **4 bytes** | `U+10000`–`U+10FFFF` | `11110xxx 10xxxxxx 10xxxxxx 10xxxxxx` | `'😀'` (`U+1F600`) → `F0 9F 98 80` |
 
-* **ASCII-compatible & Endian-independent:** Any valid ASCII string is already valid UTF-8, and UTF-8 has no byte-order ambiguity.
-* **Self-synchronizing:** Multi-byte sequences start with `110`, `1110`, or `11110` (encoding total byte count), and continuation bytes start with `10`—so `0x00` never appears inside a multi-byte character (C NUL-terminated strings stay safe).
-* **Bytes ≠ Characters:** In assembly/C, `strlen` and `write` count **bytes**, not visual characters (`"😀"` is 1 character but **4 bytes**).
-* **UTF-16 / UTF-32 & BOM:** Windows APIs and Java/JS internally use **UTF-16** (2 or 4 bytes per code point; endian-dependent, sometimes prefixed with a Byte Order Mark `0xFEFF`); **UTF-32** uses a fixed 4 bytes per code point.
+- **ASCII-compatible & Endian-independent:** Any valid ASCII string is already valid UTF-8, and UTF-8 has no byte-order ambiguity.
+- **Self-synchronizing:** Multi-byte sequences start with `110`, `1110`, or `11110` (encoding total byte count), and continuation bytes start with `10`—so `0x00` never appears inside a multi-byte character (C NUL-terminated strings stay safe).
+- **Bytes ≠ Characters:** In assembly/C, `strlen` and `write` count **bytes**, not visual characters (`"😀"` is 1 character but **4 bytes**).
+- **UTF-16 / UTF-32 & BOM:** Windows APIs and Java/JS internally use **UTF-16** (2 or 4 bytes per code point; endian-dependent, sometimes prefixed with a Byte Order Mark `0xFEFF`); **UTF-32** uses a fixed 4 bytes per code point.
 
 ### Signed `atoi` (**A**SCII **to** **I**nteger) & `itoa` (**I**nteger **to** **A**SCII) Design Patterns
-* **One-Shot Non-Digit Check (`atoi`):** Subtract `'0'` (`0x30`) from the byte and test `cmp cl, 9; ja done`. Under unsigned wraparound, anything below `'0'` (including `0x00`, spaces, and punctuation) becomes a huge unsigned byte (`> 9`), so one unsigned `ja` catches *every* non-digit.
-* **Handling Negative Signs:**
-  * In **`atoi`**: if `[rdi] == '-'` (`0x2d`), set a sign flag, `inc rdi`, parse digits, then `neg rax` at the end.
-  * In **`itoa`**: if `rdi < 0` (`cmp rdi, 0; jl`), write `'-'` to `[rsi]`, `inc rsi`, `neg rdi`, extract digits with `div 10` (pushing onto the stack so `pop` reverses them into normal order), and add `1` to the returned length.
-  * **Zero edge case:** Using a post-test loop (`test rax, rax; jnz`) handles `0` automatically by running the loop once and outputting `"0"`.
+
+- **One-Shot Non-Digit Check (`atoi`):** Subtract `'0'` (`0x30`) from the byte and test `cmp cl, 9; ja done`. Under unsigned wraparound, anything below `'0'` (including `0x00`, spaces, and punctuation) becomes a huge unsigned byte (`> 9`), so one unsigned `ja` catches *every* non-digit.
+- **Handling Negative Signs:**
+  - In **`atoi`**: if `[rdi] == '-'` (`0x2d`), set a sign flag, `inc rdi`, parse digits, then `neg rax` at the end.
+  - In **`itoa`**: if `rdi < 0` (`cmp rdi, 0; jl`), write `'-'` to `[rsi]`, `inc rsi`, `neg rdi`, extract digits with `div 10` (pushing onto the stack so `pop` reverses them into normal order), and add `1` to the returned length.
+  - **Zero edge case:** Using a post-test loop (`test rax, rax; jnz`) handles `0` automatically by running the loop once and outputting `"0"`.
 
 ### Complete Signed `atoi` & `itoa` Assembly Implementation
 
@@ -1190,12 +1209,13 @@ _start:
 ```
 
 ### Command-Line Dispatch (`argv` Loops & Expression Parsing)
-* **Iterating `argv`:** `argc` sits at `[rsp]`, and 8-byte pointers to `argv[1]..argv[argc-1]` start at `[rsp + 16]`. Keep a callee-saved pointer (e.g., `r12`) pointing to the current `argv` table slot, dereference `[r12]` into `rdi` for `call atoi`, and advance `add r12, 8`.
-* **Dispatching Binary vs. Unary Operators:** Branch on `argc` (`[rsp]`) first:
-  * **`argc == 4` (Binary: `calc A OP B`):** Operator byte is `[argv[2]]` (`'+'` → `add`, `'-'` → `sub`, `'*'` → `imul`, `'^'` → `xor`, `'|'` → `or`, `'&'` → `and`).
-  * **`argc == 3` (Unary: `calc OP A`):** Operator byte is `[argv[1]]` (`'-'` → `neg`, `'~'` → `not`).
-  * Unrecognized operator → exit with nonzero status code.
-  * *Shell quoting note:* Quote shell metacharacters when invoking from bash: `./calc 6 '*' 7`, `./calc 12 '|' 10`, `./calc '~' 5`.
+
+- **Iterating `argv`:** `argc` sits at `[rsp]`, and 8-byte pointers to `argv[1]..argv[argc-1]` start at `[rsp + 16]`. Keep a callee-saved pointer (e.g., `r12`) pointing to the current `argv` table slot, dereference `[r12]` into `rdi` for `call atoi`, and advance `add r12, 8`.
+- **Dispatching Binary vs. Unary Operators:** Branch on `argc` (`[rsp]`) first:
+  - **`argc == 4` (Binary: `calc A OP B`):** Operator byte is `[argv[2]]` (`'+'` → `add`, `'-'` → `sub`, `'*'` → `imul`, `'^'` → `xor`, `'|'` → `or`, `'&'` → `and`).
+  - **`argc == 3` (Unary: `calc OP A`):** Operator byte is `[argv[1]]` (`'-'` → `neg`, `'~'` → `not`).
+  - Unrecognized operator → exit with nonzero status code.
+  - *Shell quoting note:* Quote shell metacharacters when invoking from bash: `./calc 6 '*' 7`, `./calc 12 '|' 10`, `./calc '~' 5`.
 
 ### Format String Parsing (`printf`) & Hex Escape Decoding (`\xNN`)
 
@@ -1204,20 +1224,20 @@ _start:
 flowchart LR
     subgraph CURSORS ["Two Cursors Tracked in Registers"]
         direction LR
-        FMT("<b>Format Cursor (argv[1])</b><br/>Scans byte-by-byte")
-        ARG("<b>Arg Cursor (argv[2+])</b><br/>Advances +8B per %d / %s")
+        FMT("<b>Format Cursor (argv[1])</b><br/>Scans byte-by-byte<br/>Stops at NUL (0x00)")
+        ARG("<b>Arg Cursor (argv[2+])</b><br/>Starts at [rsp + 24]<br/>Advances +8B per %d / %s")
         FMT --- ARG
     end
 
     subgraph DISPATCH ["Token Dispatch"]
         direction LR
-        LIT("<b>Ordinary / \n / \xNN</b><br/>Write literal or decoded byte")
-        INT("<b>%d</b><br/>atoi → itoa → write")
-        STR("<b>%s</b><br/>strlen → write raw")
+        LIT("<b>Ordinary / \n / \xNN</b><br/>\n → 0x0a · \xNN → (hi<<4)|lo")
+        INT("<b>%d (Signed Int)</b><br/>atoi → itoa → write")
+        STR("<b>%s (Raw String)</b><br/>strlen → write (never re-parse!)")
         LIT --- INT --- STR
     end
 
-    OUT("<b>SYS_write (fd=1)</b><br/>stdout")
+    OUT("<b>SYS_write (rax=1, fd=1)</b><br/>stdout")
 
     CURSORS --> DISPATCH --> OUT
 
@@ -1236,6 +1256,7 @@ flowchart LR
     style CURSORS fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
     style DISPATCH fill:#ffffff,stroke:#cbd5e1,stroke-width:1.5px,color:#475569
 ```
+
 A `printf`-style formatter tracks **two cursors**: the current byte pointer inside the format string (`argv[1]`) and a pointer to the next unconsumed `argv` slot (starting at `argv[2]` = `[rsp + 24]`).
 
 | Sequence | Behavior |
@@ -1247,11 +1268,11 @@ A `printf`-style formatter tracks **two cursors**: the current byte pointer insi
 | `%s` | Skip both bytes, consume next `argv` string → measure `strlen` → `write` literally *(never re-parse `\` or `%` inside `%s` arguments!)*. |
 | `\xNN` | Skip 4 bytes (`\`, `x`, hi hex char, lo hex char), convert each ASCII hex char to a 4-bit nibble, combine into 1 byte, and `write`. |
 
-* **Converting ASCII Hex Char to 4-Bit Nibble (`\xNN`):**
-  * `'0'`–`'9'`: `c - '0'` (`0`–`9`)
-  * `'a'`–`'f'`: `c - 'a' + 10` (`10`–`15`)
-  * `'A'`–`'F'`: `c - 'A' + 10` (`10`–`15`)
-  * Combine both nibbles into one byte: `(hi << 4) | lo` (e.g., `\x4a` → `(4 << 4) | 10 = 0x4a = 'J'`).
+- **Converting ASCII Hex Char to 4-Bit Nibble (`\xNN`):**
+  - `'0'`–`'9'`: `c - '0'` (`0`–`9`)
+  - `'a'`–`'f'`: `c - 'a' + 10` (`10`–`15`)
+  - `'A'`–`'F'`: `c - 'A' + 10` (`10`–`15`)
+  - Combine both nibbles into one byte: `(hi << 4) | lo` (e.g., `\x4a` → `(4 << 4) | 10 = 0x4a = 'J'`).
 
 ---
 
@@ -1262,20 +1283,20 @@ A `printf`-style formatter tracks **two cursors**: the current byte pointer insi
 ```mermaid
 %%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 14, 'rankSpacing': 20, 'padding': 8}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
-    P1("<b>Parent Process</b><br/>Calls fork() (rax=57)<br/>Copy-on-Write (CoW)")
+    P1("<b>Parent Process</b><br/>Calls fork() (rax=57)<br/>Shares pages via CoW")
 
     subgraph FORK ["Two Processes After fork()"]
         direction LR
-        PAR("<b>Parent (rax = child PID)</b><br/>Calls wait4() (rax=61)<br/>Reaps child exit status")
-        CHI("<b>Child (rax = 0)</b><br/>execve() replaces image<br/>Same PID · runs new app")
+        PAR("<b>Parent (rax = child PID)</b><br/>Calls wait4(-1, ...) (rax=61)<br/>Reaps child exit status")
+        CHI("<b>Child (rax = 0)</b><br/>execve() (rax=59) replaces image<br/>Same PID · keeps fds (unless O_CLOEXEC)")
     end
 
-    ZOMB("<b>Zombie (Z)</b><br/>If parent skips wait4()")
-    DONE("<b>Reaped Cleanly</b><br/>Removed from process table")
+    ZOMB("<b>Zombie (Z)</b><br/>Stuck in process table<br/>if parent skips wait4()")
+    DONE("<b>Reaped Cleanly</b><br/>Exit code read · PID freed")
 
     P1 --> PAR
     P1 --> CHI
-    CHI -. "exit(code)" .-> PAR
+    CHI -. "exit(code) / SIGCHLD" .-> PAR
     CHI -. "No wait4()" .-> ZOMB
     PAR --> DONE
 
@@ -1293,37 +1314,40 @@ flowchart LR
     class DONE focal
     style FORK fill:#ffffff,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
 ```
-* **Signals:** Software interrupts delivered by the kernel (`SIGSEGV`, `SIGINT`, `SIGCHLD`, `SIGALRM`, `SIGKILL`). Handlers registered via `rt_sigaction` receive a `ucontext` register snapshot and return via `rt_sigreturn` (`rax = 15`).
-* **`fork()` & Copy-on-Write (CoW):** `fork()` (`rax = 57`) clones the calling process by sharing read-only page tables and duplicating a 4 KiB page only when either process writes to it.
-* **`execve()` Image Replacement:** Replaces the current process's memory (`.text`, heap, stack) with a new executable while keeping the **same PID** and open file descriptors (unless marked `O_CLOEXEC` (**O**pen: **Clo**se-on-**Exec**)).
-* **Zombies & Orphans:** A terminated child remains a **zombie (`Z`)** in the process table until its parent calls `wait4()` (`rax = 61`) to reap its exit status. If a parent exits first, its running children become **orphans** and are reparented to PID 1 (`init`/`systemd`), which reaps them automatically.
+
+- **Signals:** Software interrupts delivered by the kernel (`SIGSEGV`, `SIGINT`, `SIGCHLD`, `SIGALRM`, `SIGKILL`). Handlers registered via `rt_sigaction` receive a `ucontext` register snapshot and return via `rt_sigreturn` (`rax = 15`).
+- **`fork()` & Copy-on-Write (CoW):** `fork()` (`rax = 57`) clones the calling process by sharing read-only page tables and duplicating a 4 KiB page only when either process writes to it.
+- **`execve()` Image Replacement:** Replaces the current process's memory (`.text`, heap, stack) with a new executable while keeping the **same PID** and open file descriptors (unless marked `O_CLOEXEC` (**O**pen: **Clo**se-on-**Exec**)).
+- **Zombies & Orphans:** A terminated child remains a **zombie (`Z`)** in the process table until its parent calls `wait4()` (`rax = 61`) to reap its exit status. If a parent exits first, its running children become **orphans** and are reparented to PID 1 (`init`/`systemd`), which reaps them automatically.
 
 ### Building Executables & Shared Libraries (`.so`)
+
 Every GNU assembly file begins with `.intel_syntax noprefix` (an assembler directive, not a CPU instruction) and exports entry/function symbols with `.global` so the linker (`ld`) can see them:
 
-* **Standalone Executable (`as` + `ld`):**
+- **Standalone Executable (`as` + `ld`):**
   ```bash
   as -o app.o app.s
   ld -o app app.o
   ./app; echo $?                   # $? prints the low 8-bit exit code
   ```
-* **Standalone Executable with Debug Info (`gcc`):**
+- **Standalone Executable with Debug Info (`gcc`):**
   ```bash
   gcc -g -nostdlib -static -masm=intel app.s -o app
   ```
-* **Shared Library (`.so`) for Reusable Functions:** Export the symbol with `.global my_func` and end with `ret` (never `sys_exit`, or you terminate the host process):
+- **Shared Library (`.so`) for Reusable Functions:** Export the symbol with `.global my_func` and end with `ret` (never `sys_exit`, or you terminate the host process):
   ```bash
   as -o libcustom.o libcustom.s
   ld -shared -o libcustom.so libcustom.o
   ```
-* **3 Ways to Debug a Shared Library (`.so`) in GDB:**
+- **3 Ways to Debug a Shared Library (`.so`) in GDB:**
   1. **Standalone test driver (`_start` + `int3`):** Temporarily add a `_start:` that sets up test arguments in `rdi`/`rsi`, executes `int3`, and calls `my_func`; assemble/link normally (no `-shared`) and `run` under `gdb`.
   2. **Debug the host executable:** `gdb --args ./host_app ./libcustom.so [args]` (always pass the native ELF binary, not a wrapper script).
   3. **Pending breakpoint:** Inside GDB run `b my_func` (answer `y` to make it pending until `dlopen` loads the `.so`), then `run`.
 
 ### Software Breakpoints (`0xCC` / `int3`) & Cooperative Debugging
-* **How GDB Breakpoints Work Under the Hood:** When you run `break *addr`, GDB saves the original byte at `addr` and temporarily patches **`0xCC`** (the 1-byte `int3` opcode) into `.text`. When the CPU hits `0xCC`, it raises `SIGTRAP`, pausing the process for GDB; on `continue`, GDB restores the original byte, steps past it, and re-inserts `0xCC`.
-* **Cooperative Debugging:** You can embed `int3` directly in your own assembly so the program stops itself whenever a debugger is attached (`run` halts at `int3`). Outside a debugger, `int3` terminates the process with `Trace/breakpoint trap`—remove it before release.
+
+- **How GDB Breakpoints Work Under the Hood:** When you run `break *addr`, GDB saves the original byte at `addr` and temporarily patches **`0xCC`** (the 1-byte `int3` opcode) into `.text`. When the CPU hits `0xCC`, it raises `SIGTRAP`, pausing the process for GDB; on `continue`, GDB restores the original byte, steps past it, and re-inserts `0xCC`.
+- **Cooperative Debugging:** You can embed `int3` directly in your own assembly so the program stops itself whenever a debugger is attached (`run` halts at `int3`). Outside a debugger, `int3` terminates the process with `Trace/breakpoint trap`—remove it before release.
 
 ### Complete GDB Command Reference
 
@@ -1352,9 +1376,10 @@ Every GNU assembly file begins with `.intel_syntax noprefix` (an assembler direc
 | `jump *0x401234` / `jump target_fn` | Redirect `$rip` directly to an address or function (skip checks / bypass broken code). |
 
 ### GDB Scripting & Automation
+
 Put reusable GDB commands in a file (`script.gdb`) and run `gdb -x script.gdb ./binary`, pass one-liners with `-ex '<cmd>'`, or save defaults like `set disassembly-flavor intel` in **`~/.gdbinit`**.
 
-* **Breakpoint Commands & Convenience Variables:**
+- **Breakpoint Commands & Convenience Variables:**
   ```gdb
   start
   break *main+42
@@ -1366,7 +1391,7 @@ Put reusable GDB commands in a file (`script.gdb`) and run `gdb -x script.gdb ./
   end
   continue
   ```
-* **Catching Syscalls & Conditional Patching:**
+- **Catching Syscalls & Conditional Patching:**
   ```gdb
   start
   catch syscall read
@@ -1393,13 +1418,13 @@ Linux exposes TCP/IP connections via the **BSD/POSIX** (**P**ortable **O**perati
 flowchart LR
     subgraph SETUP ["Server Setup (Run Once at Startup)"]
         direction LR
-        SOCK("<b>1. socket()</b><br/>rax = 41<br/>Create server_fd")
-        BIND("<b>2. bind()</b><br/>rax = 49<br/>0.0.0.0:80")
-        LISTEN("<b>3. listen()</b><br/>rax = 50<br/>Queue clients")
+        SOCK("<b>1. socket()</b><br/>rax = 41<br/>AF_INET(2), SOCK_STREAM(1)<br/>→ server_fd (r12)")
+        BIND("<b>2. bind()</b><br/>rax = 49<br/>sockaddr_in (16B)<br/>0.0.0.0:80 (0x5000)")
+        LISTEN("<b>3. listen()</b><br/>rax = 50<br/>Passive TCP queue")
         SOCK --> BIND --> LISTEN
     end
 
-    ACCEPT("<b>4. accept()</b><br/>rax = 43<br/>Blocks → client_fd")
+    ACCEPT("<b>4. accept()</b><br/>rax = 43<br/>Blocks → client_fd (r13)")
 
     subgraph WORKER ["Per Connection — fork() (rax = 57)"]
         direction LR
@@ -1433,17 +1458,17 @@ flowchart LR
 
 1. **`socket(AF_INET=2, SOCK_STREAM=1, 0)` (`rax = 41`):** Allocates a TCP/IPv4 socket (`server_fd`).
 2. **`bind(server_fd, &sockaddr_in, 16)` (`rax = 49`):** Binds to a local IPv4 address and TCP port using a 16-byte `sockaddr_in`:
-   * Bytes `0..1`: `sin_family` = `0x0002` (`AF_INET`, little-endian)
-   * Bytes `2..3`: `sin_port` = `0x5000` (Port `80` in **big-endian network byte order**, `0x0050` swapped → bytes `00 50`)
-   * Bytes `4..7`: `sin_addr` = `0x00000000` (`0.0.0.0` / `INADDR_ANY`)
-   * Bytes `8..15`: `sin_zero` = `0` (8 bytes of padding)
+   - Bytes `0..1`: `sin_family` = `0x0002` (`AF_INET`, little-endian)
+   - Bytes `2..3`: `sin_port` = `0x5000` (Port `80` in **big-endian network byte order**, `0x0050` swapped → bytes `00 50`)
+   - Bytes `4..7`: `sin_addr` = `0x00000000` (`0.0.0.0` / `INADDR_ANY`)
+   - Bytes `8..15`: `sin_zero` = `0` (8 bytes of padding)
    *(Production tip: call `setsockopt` with `SO_REUSEADDR` (**S**ocket **O**ption: **Reuse** **Addr**ess) before `bind` to avoid `EADDRINUSE` (**E**rror: **Addr**ess **In** **Use**) when restarting a server while old sockets are in `TIME_WAIT`.)*
 3. **`listen(server_fd, backlog)` (`rax = 50`):** Marks the socket passive to queue incoming TCP handshakes.
 4. **`accept(server_fd, NULL, NULL)` (`rax = 43`):** Blocks until a client connects and returns a dedicated **`client_fd`**.
 5. **Concurrency Models:**
-   * **Iterative:** Handles one client (`read` → `write` → `close`) before looping back to `accept`.
-   * **Multi-process (`fork`, `rax = 57`):** Spawns a child worker per connection while the parent closes its copy of `client_fd` and loops back to `accept` (isolated address spaces; reap children with `wait4` or `SIGCHLD` handler to avoid zombies).
-   * **Event-driven (`poll`/`epoll`):** Monitors thousands of non-blocking sockets in a single thread without per-connection process overhead.
+   - **Iterative:** Handles one client (`read` → `write` → `close`) before looping back to `accept`.
+   - **Multi-process (`fork`, `rax = 57`):** Spawns a child worker per connection while the parent closes its copy of `client_fd` and loops back to `accept` (isolated address spaces; reap children with `wait4` or `SIGCHLD` handler to avoid zombies).
+   - **Event-driven (`poll`/`epoll`):** Monitors thousands of non-blocking sockets in a single thread without per-connection process overhead.
 
 ### Complete Concurrent HTTP `GET` & `POST` Web Server
 
