@@ -49,33 +49,32 @@ For backward compatibility with 32-bit, 16-bit, and 8-bit code, you can read or 
 flowchart LR
     subgraph RAX ["rax — 64-bit QWORD (bits 63..0)"]
         direction LR
-        U32("<sup>UPPER 32 BITS</sup><br/><b>bits 63..32</b><br/><small>Zeroed on 32-bit write</small>")
+        U32("<b>bits 63..32</b><br/>Upper 32 bits<br/>Zeroed on 32-bit write")
         subgraph EAX ["eax — 32-bit DWORD (bits 31..0)"]
             direction LR
-            U16("<sup>UPPER 16</sup><br/><b>bits 31..16</b><br/><small>Untouched by ax/al</small>")
+            U16("<b>bits 31..16</b><br/>Upper 16 bits<br/>Untouched by ax/al")
             subgraph AX ["ax — 16-bit WORD (bits 15..0)"]
                 direction LR
-                AH("<sup>HIGH BYTE</sup><br/><b>ah</b><br/><small>bits 15..8</small>")
-                AL("<sup>LOW BYTE</sup><br/><b>al</b><br/><small>bits 7..0</small>")
+                AH("<b>ah</b><br/>High byte<br/>bits 15..8")
+                AL("<b>al</b><br/>Low byte<br/>bits 7..0")
             end
         end
     end
 
-    classDef slate fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#0f172a
-    classDef blue fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
-    classDef teal fill:#f0fdfa,stroke:#14b8a6,stroke-width:1.5px,color:#134e4a
-    classDef green fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
-    classDef amber fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
-    classDef violet fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
-    classDef coral fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
-    classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-    class U32 slate
-    class U16 blue
-    class AH amber
-    class AL accent
-    style RAX fill:#ffffff,stroke:#64748b,stroke-width:1.5px,color:#0f172a
-    style EAX fill:#f8fafc,stroke:#3b82f6,stroke-width:1.5px,color:#1d4ed8
-    style AX fill:#fffbeb,stroke:#d97706,stroke-width:1.5px,stroke-dasharray: 5 5,color:#b45309
+    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
+    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
+    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    class U32 neutral
+    class U16 code
+    class AH trans
+    class AL focal
+    style RAX fill:#ffffff,stroke:#94a3b8,stroke-width:1.5px,color:#334155
+    style EAX fill:#f8fafc,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    style AX fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
 ```
 
 | 64-bit (`QWORD`) | Lower 32-bit (`DWORD`) | Lower 16-bit (`WORD`) | Lower 8-bit (`BYTE`) |
@@ -125,19 +124,19 @@ When the kernel loads an **ELF (Executable and Linkable Format)** binary, it map
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart TB
-    HI("<sup>TOP OF USER SPACE</sup><br/><b>0x00007fffffffffff</b>")
-    STACK("<sup>RW- · GROWS DOWN ↓</sup><br/><b>Stack</b><br/><small>Call frames & local variables</small>")
-    MMAP("<sup>VARIES</sup><br/><b>Shared Libs & mmap</b><br/><small>.so libraries & mapped regions</small>")
-    HEAP("<sup>RW- · GROWS UP ↑</sup><br/><b>Heap</b><br/><small>malloc / brk dynamic memory</small>")
+    HI("<b>0x00007fffffffffff</b><br/>Top of User Space")
+    STACK("<b>Stack (RW-)</b><br/>Call frames & locals — grows DOWN ↓")
+    MMAP("<b>Shared Libs & mmap</b><br/>.so libraries & mapped regions")
+    HEAP("<b>Heap (RW-)</b><br/>malloc / brk — grows UP ↑")
     subgraph ELF ["Loaded ELF Sections"]
         direction TB
-        BSS("<sup>RW-</sup><br/><b>.bss</b><br/><small>Uninitialized globals (zero-filled)</small>")
-        DATA("<sup>RW-</sup><br/><b>.data</b><br/><small>Initialized globals</small>")
-        RODATA("<sup>R--</sup><br/><b>.rodata</b><br/><small>String literals & constants</small>")
-        TEXT("<sup>R-X</sup><br/><b>.text</b><br/><small>Executable machine code</small>")
+        BSS("<b>.bss (RW-)</b><br/>Uninitialized globals (zero-filled)")
+        DATA("<b>.data (RW-)</b><br/>Initialized globals")
+        RODATA("<b>.rodata (R--)</b><br/>String literals & constants")
+        TEXT("<b>.text (R-X)</b><br/>Executable machine code")
         BSS --- DATA --- RODATA --- TEXT
     end
-    NULL("<sup>UNMAPPED</sup><br/><b>NULL Guard</b><br/><small>&lt; 0x10000 — traps NULL derefs</small>")
+    NULL("<b>NULL Guard (&lt; 0x10000)</b><br/>Unmapped — traps NULL derefs")
 
     HI --- STACK
     STACK --> MMAP
@@ -145,23 +144,18 @@ flowchart TB
     HEAP --- ELF
     ELF --- NULL
 
-    classDef slate fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#0f172a
-    classDef blue fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
-    classDef teal fill:#f0fdfa,stroke:#14b8a6,stroke-width:1.5px,color:#134e4a
-    classDef green fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
-    classDef amber fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
-    classDef violet fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
-    classDef coral fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
-    classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-    class HI,NULL slate
-    class STACK coral
-    class MMAP violet
-    class HEAP amber
-    class BSS green
-    class DATA teal
-    class RODATA blue
-    class TEXT accent
-    style ELF fill:#ffffff,stroke:#3b82f6,stroke-width:1.5px,stroke-dasharray: 5 5,color:#1d4ed8
+    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
+    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
+    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    class HI,NULL neutral
+    class STACK,HEAP,BSS,DATA data
+    class MMAP,RODATA shared
+    class TEXT focal
+    style ELF fill:#ffffff,stroke:#3b82f6,stroke-width:1.5px,stroke-dasharray: 5 5,color:#1e3a8a
 ```
 
 | Segment / Section | Permissions | Contents & Purpose |
@@ -179,35 +173,33 @@ flowchart TB
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
-    SRC("<sup>SOURCE</sup><br/><b>.c / .s</b><br/><small>Human-readable code</small>")
-    ASM("<sup>ASSEMBLE</sup><br/><b>as</b><br/><small>Machine code & relocations</small>")
-    OBJ("<sup>OBJECT</sup><br/><b>.o</b><br/><small>Unresolved symbols</small>")
-    LD("<sup>LINK</sup><br/><b>ld</b><br/><small>Resolves & lays out ELF</small>")
-    EXEC("<sup>BINARY</sup><br/><b>ELF Executable</b><br/><small>Entry: _start</small>")
-    SO("<sup>DYNAMIC LIB</sup><br/><b>.so (PIC)</b><br/><small>ld -shared</small>")
+    SRC("<b>.c / .s</b><br/>Source code")
+    ASM("<b>as</b><br/>Assembler")
+    OBJ("<b>.o</b><br/>Object file")
+    LD("<b>ld</b><br/>Linker")
+    EXEC("<b>ELF Executable</b><br/>Entry: _start")
+    SO("<b>.so (PIC)</b><br/>Shared library")
 
     SRC --> ASM --> OBJ --> LD
     LD --> EXEC
     LD --> SO
     EXEC -. "ld-linux / dlopen()" .-> SO
 
-    classDef slate fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#0f172a
-    classDef blue fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
-    classDef teal fill:#f0fdfa,stroke:#14b8a6,stroke-width:1.5px,color:#134e4a
-    classDef green fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
-    classDef amber fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
-    classDef violet fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
-    classDef coral fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
-    classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-    class SRC slate
-    class ASM blue
-    class OBJ violet
-    class LD amber
-    class EXEC accent
-    class SO teal
+    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
+    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
+    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    class SRC neutral
+    class ASM code
+    class OBJ,SO shared
+    class LD trans
+    class EXEC focal
     linkStyle 3 stroke:#b34712,stroke-width:2px
-    linkStyle 4 stroke:#14b8a6,stroke-width:2px
-    linkStyle 5 stroke:#b34712,stroke-width:1.5px,stroke-dasharray: 5 5
+    linkStyle 4 stroke:#8b5cf6,stroke-width:2px
+    linkStyle 5 stroke:#8b5cf6,stroke-width:1.5px,stroke-dasharray: 5 5
 ```
 
 * **Static vs. Dynamic Linking:**
@@ -304,23 +296,22 @@ smaller addresses                                      larger addresses
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
-    STALE("<sup>NEGATIVE OFFSETS</sup><br/><b>[rsp - 0x40] .. [rsp - 0x08]</b><br/><small>Stale callee frame / 128B Red Zone</small>")
-    RET("<sup>CURRENT TOP</sup><br/><b>[rsp + 0x00]</b><br/><small>Return address pushed by call</small>")
-    CALLER("<sup>POSITIVE OFFSETS</sup><br/><b>[rsp + 0x08] .. [rsp + 0x40]+</b><br/><small>Caller's locals & outer frames</small>")
+    STALE("<b>[rsp - 0x40] .. [rsp - 0x08]</b><br/>Negative offsets<br/>Stale frame / Red Zone")
+    RET("<b>[rsp + 0x00]</b><br/>Current stack top<br/>Return address")
+    CALLER("<b>[rsp + 0x08] .. [rsp + 0x40]+</b><br/>Positive offsets<br/>Caller's locals")
 
     STALE --- RET --- CALLER
 
-    classDef slate fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#0f172a
-    classDef blue fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
-    classDef teal fill:#f0fdfa,stroke:#14b8a6,stroke-width:1.5px,color:#134e4a
-    classDef green fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
-    classDef amber fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
-    classDef violet fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
-    classDef coral fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
-    classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-    class STALE coral
-    class RET accent
-    class CALLER green
+    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
+    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
+    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    class STALE danger
+    class RET focal
+    class CALLER data
 ```
 
 ### Reaching Into the Caller's Frame (Positive Offsets)
@@ -356,21 +347,37 @@ When a callee returns, `ret` only pops the return address and increments `rsp`�
 ### Initial Process Stack Layout (`execve`), `argv` (**Arg**ument **V**ector), `envp` (**Env**ironment **P**ointer) & `auxv` (**Aux**iliary **V**ector)
 Before jumping to `_start`, the kernel lays out launch metadata at the initial `rsp` and higher addresses. Both `argv[]` and `envp[]` are **NULL-pointer-terminated** arrays of 8-byte string pointers:
 
-```text
-Higher Addresses
-+-----------------------------------+
-| Environment strings ("HOME=...")  |  Actual NUL-terminated ASCII strings
-| Argument strings ("./app", "Hi")  |
-| ...                               |
-| auxv[] (type/value pairs, ends 0) |  Auxiliary Vector (page size, AT_RANDOM, AT_ENTRY)
-| 0 (NULL)                          |  End of envp[]
-| envp[0], envp[1], ...             |  Pointers to "NAME=VALUE" strings
-| 0 (NULL)                          |  End of argv[]
-| argv[1]  ([rsp + 16])             |  Pointer to 1st real argument
-| argv[0]  ([rsp + 8])              |  Pointer to program name
-| argc     ([rsp + 0])              |  <-- Initial rsp (64-bit integer count)
-+-----------------------------------+
-Lower Addresses (stack grows this way)
+```mermaid
+%%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
+flowchart TB
+    HI("<b>Higher Addresses</b>")
+    subgraph INIT_STACK ["Initial Process Stack (execve)"]
+        direction TB
+        STRINGS("<b>Environment & Argument Strings</b><br/>NUL-terminated ASCII: HOME=..., ./app, Hi")
+        AUXV("<b>auxv[] — Auxiliary Vector</b><br/>(type, value) pairs: page size, AT_RANDOM, AT_ENTRY · ends 0")
+        ENVP("<b>envp[0], envp[1], ... → NULL (0)</b><br/>8-byte pointers to NAME=VALUE strings")
+        ARGV("<b>argv[0] ([rsp + 8]), argv[1] ([rsp + 16]), ... → NULL (0)</b><br/>8-byte pointers to program name & CLI arguments")
+        ARGC("<b>argc ([rsp + 0]) ← Initial rsp</b><br/>64-bit integer argument count")
+        STRINGS --- AUXV --- ENVP --- ARGV --- ARGC
+    end
+    LO("<b>Lower Addresses</b><br/>Stack grows downward ↓")
+
+    HI --- INIT_STACK --- LO
+
+    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
+    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
+    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+
+    class HI,LO neutral
+    class STRINGS data
+    class AUXV shared
+    class ENVP,ARGV trans
+    class ARGC focal
+    style INIT_STACK fill:#ffffff,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
 ```
 
 * **Reading `argv[1]`:** `mov rdi, [rsp + 16]` gets the pointer; `mov al, BYTE PTR [rdi]` gets its first character.
@@ -563,37 +570,36 @@ A **system call (syscall)** is the controlled interface allowing Ring 3 code to 
 flowchart LR
     subgraph RING3 ["User Mode — Ring 3"]
         direction LR
-        PREP("<sup>PREPARE</sup><br/><b>Load Registers</b><br/><small>rax = syscall #<br/>rdi, rsi, rdx, r10, r8, r9</small>")
+        PREP("<b>1. Load Registers</b><br/>rax = syscall #<br/>rdi, rsi, rdx, r10, r8, r9")
     end
 
     subgraph KERNEL ["CPU Trap & Kernel Mode — Ring 0"]
         direction LR
-        TRAP("<sup>TRANSITION</sup><br/><b>syscall</b><br/><small>rcx ← rip · r11 ← rflags<br/>Ring 3 → Ring 0</small>")
-        KERN("<sup>EXECUTE</sup><br/><b>Linux Kernel</b><br/><small>Validates args & runs op<br/>sysret → Ring 3</small>")
+        TRAP("<b>2. syscall</b><br/>rcx ← rip · r11 ← rflags<br/>Ring 3 → Ring 0")
+        KERN("<b>3. Linux Kernel</b><br/>Validates & runs op<br/>sysret → Ring 3")
         TRAP --> KERN
     end
 
-    RET("<sup>DONE</sup><br/><b>Resume User Code</b><br/><small>rax = result or -errno</small>")
+    RET("<b>4. Resume User Code</b><br/>rax = result or -errno")
 
     PREP --> TRAP
     KERN --> RET
 
-    classDef slate fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#0f172a
-    classDef blue fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
-    classDef teal fill:#f0fdfa,stroke:#14b8a6,stroke-width:1.5px,color:#134e4a
-    classDef green fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
-    classDef amber fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
-    classDef violet fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
-    classDef coral fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
-    classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-    class PREP blue
-    class TRAP amber
-    class KERN coral
-    class RET accent
+    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
+    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
+    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    class PREP code
+    class TRAP trans
+    class KERN danger
+    class RET focal
     style RING3 fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
-    style KERNEL fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,stroke-dasharray: 5 5,color:#9f1239
-    linkStyle 1 stroke:#b34712,stroke-width:2px
-    linkStyle 2 stroke:#10b981,stroke-width:2px
+    style KERNEL fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,stroke-dasharray: 5 5,color:#881337
+    linkStyle 1 stroke:#f59e0b,stroke-width:2px
+    linkStyle 2 stroke:#b34712,stroke-width:2px
 ```
 
 *(Because `syscall` overwrites `rcx` and `r11` in hardware, Linux syscalls use `r10` instead of `rcx` for the 4th argument.)*
@@ -819,32 +825,31 @@ A function pointer is just a 64-bit code address—call it indirectly via a regi
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart TB
-    CALLER("<sup>HIGHER ADDRESSES</sup><br/><b>Caller's Stack Frame</b>")
+    CALLER("<b>Caller's Stack Frame</b><br/>Higher addresses")
     subgraph FRAME ["Current Function Frame"]
         direction TB
-        RETADDR("<sup>PUSHED BY CALL</sup><br/><b>Return Address (8B)</b><br/><small>[rbp + 8]</small>")
-        OLDRBP("<sup>FRAME POINTER ← rbp</sup><br/><b>Saved rbp (8B)</b><br/><small>Pushed by prologue</small>")
-        SAVED("<sup>NON-VOLATILE</sup><br/><b>Callee-Saved Regs</b><br/><small>e.g. rbx at [rbp - 8]</small>")
-        LOCALS("<sup>STACK TOP ← rsp</sup><br/><b>Locals & Buffers</b><br/><small>[rbp - 16], [rbp - 24] ...</small>")
+        RETADDR("<b>Return Address (8B)</b><br/>[rbp + 8] — pushed by call")
+        OLDRBP("<b>Saved rbp (8B)</b><br/>← rbp (frame pointer)")
+        SAVED("<b>Callee-Saved Regs</b><br/>e.g. rbx at [rbp - 8]")
+        LOCALS("<b>Locals & Buffers</b><br/>[rbp - 16]+ ← rsp")
         RETADDR --- OLDRBP --- SAVED --- LOCALS
     end
 
     CALLER --- FRAME
 
-    classDef slate fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#0f172a
-    classDef blue fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
-    classDef teal fill:#f0fdfa,stroke:#14b8a6,stroke-width:1.5px,color:#134e4a
-    classDef green fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
-    classDef amber fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
-    classDef violet fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
-    classDef coral fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
-    classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-    class CALLER slate
-    class RETADDR accent
-    class OLDRBP amber
-    class SAVED violet
-    class LOCALS green
-    style FRAME fill:#ffffff,stroke:#b34712,stroke-width:1.5px,stroke-dasharray: 5 5,color:#b34712
+    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
+    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
+    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    class CALLER neutral
+    class RETADDR danger
+    class OLDRBP trans
+    class SAVED shared
+    class LOCALS data
+    style FRAME fill:#ffffff,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
 ```
 
 ```asm
@@ -1124,18 +1129,18 @@ Linux exposes TCP/IP connections via the **BSD/POSIX** (**P**ortable **O**perati
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#64748b', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#94a3b8'}}}%%
 flowchart LR
-    SOCK("<sup>STEP 1 · rax=41</sup><br/><b>socket()</b><br/><small>Create server_fd</small>")
-    BIND("<sup>STEP 2 · rax=49</sup><br/><b>bind()</b><br/><small>Attach 0.0.0.0:80</small>")
-    LISTEN("<sup>STEP 3 · rax=50</sup><br/><b>listen()</b><br/><small>Queue connections</small>")
-    ACCEPT("<sup>STEP 4 · rax=43</sup><br/><b>accept()</b><br/><small>Returns client_fd</small>")
+    SOCK("<b>1. socket()</b><br/>rax = 41<br/>Create server_fd")
+    BIND("<b>2. bind()</b><br/>rax = 49<br/>0.0.0.0:80")
+    LISTEN("<b>3. listen()</b><br/>rax = 50<br/>Queue clients")
+    ACCEPT("<b>4. accept()</b><br/>rax = 43<br/>Get client_fd")
 
-    subgraph WORKER ["per connection — fork() (rax=57)"]
+    subgraph WORKER ["Per Connection — fork() (rax = 57)"]
         direction LR
-        PARENT("<sup>PARENT · rax &gt; 0</sup><br/><b>close(client_fd)</b><br/><small>Loop back to accept()</small>")
-        CHILD("<sup>CHILD · rax == 0</sup><br/><b>handle_client</b><br/><small>close(server_fd)<br/>read → GET/POST → write</small>")
+        PARENT("<b>Parent (rax &gt; 0)</b><br/>close(client_fd)<br/>Loop to accept()")
+        CHILD("<b>Child (rax == 0)</b><br/>close(server_fd)<br/>read → GET/POST → write")
     end
 
-    EXIT("<sup>DONE · rax=60</sup><br/><b>exit(0)</b><br/><small>close(client_fd) & exit</small>")
+    EXIT("<b>exit(0)</b><br/>rax = 60<br/>close(client_fd)")
 
     SOCK --> BIND --> LISTEN --> ACCEPT
     ACCEPT --> PARENT
@@ -1143,22 +1148,21 @@ flowchart LR
     PARENT -. "next client" .-> ACCEPT
     CHILD --> EXIT
 
-    classDef slate fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#0f172a
-    classDef blue fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
-    classDef teal fill:#f0fdfa,stroke:#14b8a6,stroke-width:1.5px,color:#134e4a
-    classDef green fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
-    classDef amber fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
-    classDef violet fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
-    classDef coral fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
-    classDef accent fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-    class SOCK,BIND,LISTEN blue
-    class ACCEPT violet
-    class PARENT teal
-    class CHILD green
-    class EXIT accent
-    style WORKER fill:#f8fafc,stroke:#b34712,stroke-width:1.5px,stroke-dasharray: 5 5,color:#b34712
+    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
+    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
+    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
+    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
+    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
+    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
+    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
+    class SOCK,BIND,LISTEN code
+    class ACCEPT trans
+    class PARENT shared
+    class CHILD data
+    class EXIT focal
+    style WORKER fill:#ffffff,stroke:#f59e0b,stroke-width:1.5px,stroke-dasharray: 5 5,color:#78350f
     linkStyle 4 stroke:#10b981,stroke-width:2px
-    linkStyle 5 stroke:#14b8a6,stroke-width:1.5px,stroke-dasharray: 5 5
+    linkStyle 5 stroke:#8b5cf6,stroke-width:1.5px,stroke-dasharray: 5 5
     linkStyle 6 stroke:#b34712,stroke-width:2px
 ```
 
