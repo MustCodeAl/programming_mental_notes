@@ -144,64 +144,22 @@ Linux programs never access physical RAM directly. The kernel and the CPU's **Me
 
 ### Process Memory Segments & ELF Sections
 
-When the kernel loads an **ELF (Executable and Linkable Format)** binary, it maps distinct sections with specific permissions:
+When the kernel loads an **ELF (Executable and Linkable Format)** binary, it maps distinct segments from high to low virtual addresses with strict hardware permissions:
 
-```mermaid
-%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 6, 'rankSpacing': 10, 'padding': 5}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#94a3b8', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#cbd5e1'}}}%%
-flowchart LR
-    subgraph VMEM ["Virtual Address Space (High → Low) · Example 64-bit Process"]
-        direction TB
-        M1["<b>0x7fffffffffff</b> │ Top of User Space (~127 TiB)"]
-        M2["<b>0x7fffffffde00</b> │ <b>Stack (RW-)</b> — rsp, locals, ret addrs ↓"]
-        M3["<b>0x7ffff7d80000</b> │ <b>mmap / .so (R-X / RW-)</b> — libc.so.6, ld-linux"]
-        M4["<b>0x555555559000</b> │ <b>Heap (RW-)</b> — malloc(64), brk ↑"]
-        M5["<b>0x555555558040</b> │ <b>.bss (RW-)</b> — static int buf[256] = 0"]
-        M6["<b>0x555555558000</b> │ <b>.data (RW-)</b> — int count = 42"]
-        M7["<b>0x555555556000</b> │ <b>.rodata (R--)</b> — 'Hello, world\0'"]
-        M8["<b>0x555555555000</b> │ <b>.text (R-X)</b> — _start, main (0f 05 = syscall)"]
-        M9["<b>0x000000000000</b> │ <b>NULL Guard (---)</b> — &lt; 0x10000 unmapped"]
-        M1 ~~~ M2 ~~~ M3 ~~~ M4 ~~~ M5 ~~~ M6 ~~~ M7 ~~~ M8 ~~~ M9
-    end
+| Example Address | Segment / Section | Perms | Direction / Size | Concrete Example & Purpose |
+| :--- | :--- | :---: | :--- | :--- |
+| `0x7fffffffffff` | **Top of User Space** | `---` | ~127 TiB ceiling | Highest valid user-space virtual address on x86-64 Linux |
+| `0x7fffffffde00` | **Stack** | `RW-` | Grows **DOWN ↓** | Per-thread call frames, saved return addresses, and local buffers (`rsp`) |
+| `0x7ffff7d80000` | **Shared Libs / `mmap`** | Varies | Dynamic | Dynamically loaded `.so` libraries (`libc.so.6`, `ld-linux`) & `mmap()` regions |
+| `0x555555559000` | **Heap** | `RW-` | Grows **UP ↑** | Dynamic runtime allocations (`malloc(64)`, `brk`) |
+| `0x555555558040` | **`.bss`** (*Block Started by Symbol*) | `RW-` | 0B on disk | Uninitialized globals/statics (`static int buf[256]`) — zero-filled by kernel |
+| `0x555555558000` | **`.data`** | `RW-` | Fixed at load | Initialized global and static variables (`int count = 42`) |
+| `0x555555556000` | **`.rodata`** | `R--` | Fixed at load | Read-only string literals (`"Hello, world\0"`) and constant lookup tables |
+| `0x555555555000` | **`.text`** | `R-X` | Fixed at load | Compiled machine instructions (`_start`, `main`, `0f 05` = `syscall`) |
+| `< 0x0000010000` | **NULL Guard** | `---` | Unmapped | Deliberately unmapped so `NULL` pointer dereferences trap immediately (`SIGSEGV`) |
 
-    subgraph MMU ["MMU & Hardware Protection"]
-        direction TB
-        R1["<b>4 KiB Pages</b> · 4,096 B fixed units"]
-        R2["<b>TLB Cache</b> · Fast virt → phys lookup"]
-        R3["<b>W^X / NX</b> · Never Writable + Executable"]
-        R4["<b>ASLR</b> · Randomizes PIE, Stack, Heap, .so"]
-        R5["<b>Page Fault</b> · Bad addr / perm → SIGSEGV (11)"]
-        R1 ~~~ R2 ~~~ R3 ~~~ R4 ~~~ R5
-    end
-
-    VMEM --> MMU
-
-    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
-    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
-    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
-    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
-    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
-    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
-    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-    class M1,M9 neutral
-    class M2,M4,M5,M6 data
-    class M3,M7 shared
-    class M8 focal
-    class R1,R2 code
-    class R3,R4 trans
-    class R5 danger
-    style VMEM fill:#ffffff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
-    style MMU fill:#f8fafc,stroke:#f43f5e,stroke-width:1.5px,stroke-dasharray: 5 5,color:#881337
-```
-
-| Segment / Section | Permissions | Contents & Purpose |
-| :--- | :--- | :--- |
-| **`.text`** | `R-X` | Compiled machine instructions. Read-only and executable so code cannot overwrite itself. |
-| **`.rodata`** | `R--` | Read-only data such as string literals (`"Hello, world\0"`) and constant lookup tables. |
-| **`.data`** | `RW-` | Initialized global and static variables known at compile time. |
-| **`.bss`** (*Block Started by Symbol*) | `RW-` | Uninitialized global and static variables (zero bytes on disk; zero-filled by the kernel at startup). |
-| **Heap** | `RW-` | Dynamic runtime memory (`malloc`, `brk`, `mmap`), growing upward toward higher addresses. |
-| **Shared Libs / `mmap`** | Varies | Dynamically loaded `.so` libraries (e.g., `libc.so.6`) and anonymous/file-backed `mmap` regions. |
-| **Stack** | `RW-` | Per-thread call frames, return addresses, and local variables, growing downward toward lower addresses. |
+> [!NOTE]
+> **MMU & Hardware Protection:** Memory is managed in **4 KiB (4,096 B) pages** cached by the **TLB**. **W^X / NX** ensures no page is both writable and executable, **ASLR** randomizes PIE/Stack/Heap/`.so` base addresses on every run, and any bad access or permission violation triggers **`SIGSEGV` (signal 11)**.
 
 ### Linking, Shared Libraries (`.so`), PIC/PIE & PLT/GOT
 
@@ -400,53 +358,18 @@ When a callee returns, `ret` only pops the return address and increments `rsp`�
 
 Before jumping to `_start`, the kernel lays out launch metadata at the initial `rsp` and higher addresses. Both `argv[]` and `envp[]` are **NULL-pointer-terminated** arrays of 8-byte string pointers:
 
-```mermaid
-%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 6, 'rankSpacing': 10, 'padding': 5}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#94a3b8', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#cbd5e1'}}}%%
-flowchart LR
-    subgraph ISTACK ["Initial Stack at _start (High → Low) · Example: ./app Hi"]
-        direction TB
-        S1["<b>0x7fffffffeff0</b> │ <b>Env strings</b> — 'HOME=/root\0', 'PATH=/usr/bin\0'"]
-        S2["<b>0x7fffffffef80</b> │ <b>Arg strings</b> — './app\0', 'Hi\0'"]
-        S3["<b>0x7fffffffee90</b> │ <b>auxv[]</b> — AT_PAGESZ=4096, AT_RANDOM, AT_ENTRY, 0"]
-        S4["<b>0x7fffffffee88</b> │ <b>0x0000000000000000</b> — NULL (end of envp[])"]
-        S5["<b>0x7fffffffee78</b> │ <b>envp[0..]</b> — 0x7fffffffeff0 → 'HOME=/root'"]
-        S6["<b>0x7fffffffee70</b> │ <b>0x0000000000000000</b> — NULL (end of argv[])"]
-        S7["<b>[rsp + 16]</b> │ <b>argv[1]</b> — 0x7fffffffef86 → 'Hi'"]
-        S8["<b>[rsp + 8]</b> │ <b>argv[0]</b> — 0x7fffffffef80 → './app'"]
-        S9["<b>[rsp + 0] ← rsp</b> │ <b>argc</b> — 0x0000000000000002 (2 args)"]
-        S1 ~~~ S2 ~~~ S3 ~~~ S4 ~~~ S5 ~~~ S6 ~~~ S7 ~~~ S8 ~~~ S9
-    end
-
-    subgraph ACCESS ["Assembly Access Patterns"]
-        direction TB
-        A1["<b>argc</b> · mov rax, [rsp] → 2"]
-        A2["<b>argv[1] ptr</b> · mov rdi, [rsp + 16]"]
-        A3["<b>argv[1][0]</b> · mov al, BYTE PTR [rdi] → 'H'"]
-        A4["<b>envp[0]</b> · Walk +8B past argv's NULL"]
-        A5["<b>GDB Shift</b> · Run env -i ./app for fixed addrs"]
-        A1 ~~~ A2 ~~~ A3 ~~~ A4 ~~~ A5
-    end
-
-    ISTACK --> ACCESS
-
-    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
-    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
-    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
-    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
-    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
-    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
-    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-    class S1,S2 data
-    class S3 shared
-    class S4,S6 neutral
-    class S5,S7,S8 trans
-    class S9 focal
-    class A1,A2,A3 code
-    class A4 trans
-    class A5 danger
-    style ISTACK fill:#ffffff,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
-    style ACCESS fill:#f8fafc,stroke:#10b981,stroke-width:1.5px,stroke-dasharray: 5 5,color:#065f46
-```
+| Address / Offset | Stack Slot | Example Value (`./app Hi`) | Notes |
+| :--- | :--- | :--- | :--- |
+| `0x7fffffffeff0` | **Env strings** | `"HOME=/root\0"`, `"PATH=/usr/bin\0"` | Raw NUL-terminated ASCII strings (highest addresses) |
+| `0x7fffffffef80` | **Arg strings** | `"./app\0"`, `"Hi\0"` | Raw NUL-terminated CLI argument strings |
+| `0x7fffffffee90` | **`auxv[]`** | `AT_PAGESZ=4096`, `AT_RANDOM`, `AT_ENTRY`, `0` | Kernel metadata `(type, value)` pairs |
+| `0x7fffffffee88` | **End of `envp[]`** | `0x0000000000000000` (`NULL`) | Marks end of environment pointer array |
+| `0x7fffffffee78` | **`envp[0..]`** | `0x7fffffffeff0` → `"HOME=/root"` | 8-byte pointers to `"NAME=VALUE"` strings |
+| `0x7fffffffee70` | **End of `argv[]`** | `0x0000000000000000` (`NULL`) | Marks end of argument pointer array |
+| `[rsp + 16]` | **`argv[1]`** | `0x7fffffffef86` → `"Hi"` | Pointer to 1st CLI argument (`mov rdi, [rsp + 16]`) |
+| `[rsp + 8]` | **`argv[0]`** | `0x7fffffffef80` → `"./app"` | Pointer to program name |
+| **`[rsp + 0]` ← `rsp`** | **`argc`** | `0x0000000000000002` (`2`) | **Initial `rsp`** — 64-bit argument count (`mov rax, [rsp]`) |
+| *Lower addresses* | *Free stack* | *Stack grows **DOWN ↓*** | `push` / `sub rsp` moves toward smaller addresses |
 
 - **Reading `argv[1]`:** `mov rdi, [rsp + 16]` gets the pointer; `mov al, BYTE PTR [rdi]` gets its first character.
 - **Reading `envp[0]`:** When `argc == 1` (no extra args), `argv[0]` is at `[rsp + 8]`, `argv`'s `NULL` is at `[rsp + 16]`, and `envp[0]` sits at `[rsp + 24]`. In general, walk pointers (+8 bytes each) past `argv`'s `NULL` to reach `envp[]`, and past `envp`'s `NULL` to reach `auxv[]`.
@@ -1067,53 +990,15 @@ A function pointer is just a 64-bit code address—call it indirectly via a regi
 
 ### Standard Stack Frame Layout & Prologue/Epilogue
 
-```mermaid
-%%{init: {'theme': 'base', 'flowchart': {'nodeSpacing': 6, 'rankSpacing': 10, 'padding': 5}, 'themeVariables': {'fontFamily': 'ui-sans-serif, system-ui, -apple-system, sans-serif', 'lineColor': '#94a3b8', 'primaryColor': '#f8fafc', 'primaryBorderColor': '#cbd5e1', 'primaryTextColor': '#0f172a', 'clusterBkg': '#ffffff', 'clusterBorder': '#cbd5e1'}}}%%
-flowchart LR
-    subgraph SFRAME ["Function Stack Frame (High → Low) · Example: rbp = 0x7fffffffde20"]
-        direction TB
-        F1["<b>[rbp + 16+]</b> │ <b>Caller's Frame</b> — Outer locals & 7th+ stack args"]
-        F2["<b>[rbp + 8]</b> │ <b>Return Address (8B)</b> — 0x4011a4 (pushed by call)"]
-        F3["<b>[rbp + 0] ← rbp</b> │ <b>Saved rbp (8B)</b> — 0x7fffffffde60 (restores 16B align)"]
-        F4["<b>[rbp - 8]</b> │ <b>Callee-Saved Reg</b> — push rbx (0x000000000000000a)"]
-        F5["<b>[rbp - 16]</b> │ <b>Local Var 1 (8B)</b> — int64_t total = 1337"]
-        F6["<b>[rbp - 24] ← rsp</b> │ <b>Local Buffer (16B)</b> — char buf[16] (sub rsp, 24)"]
-        F7["<b>[rsp - 128]</b> │ <b>Red Zone (128B)</b> — Leaf functions only (no call)"]
-        F1 ~~~ F2 ~~~ F3 ~~~ F4 ~~~ F5 ~~~ F6 ~~~ F7
-    end
-
-    subgraph ABI ["System V AMD64 ABI Contract"]
-        direction TB
-        B1["<b>16B Alignment</b> · rsp % 16 == 0 BEFORE call (for movaps)"]
-        B2["<b>Int Args (1–6)</b> · rdi, rsi, rdx, rcx, r8, r9 → ret: rax"]
-        B3["<b>Float Args (1–8)</b> · xmm0–xmm7 → ret: xmm0 (al=#xmm)"]
-        B4["<b>Callee-Saved</b> · rbx, rbp, rsp, r12–r15 (must restore)"]
-        B5["<b>Prologue / Epilogue</b> · push rbp; mov rbp, rsp / leave; ret"]
-        B1 ~~~ B2 ~~~ B3 ~~~ B4 ~~~ B5
-    end
-
-    SFRAME --> ABI
-
-    classDef code fill:#eff6ff,stroke:#3b82f6,stroke-width:1.5px,color:#1e3a8a
-    classDef data fill:#ecfdf5,stroke:#10b981,stroke-width:1.5px,color:#065f46
-    classDef trans fill:#fffbeb,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
-    classDef danger fill:#fff1f2,stroke:#f43f5e,stroke-width:1.5px,color:#881337
-    classDef shared fill:#f5f3ff,stroke:#8b5cf6,stroke-width:1.5px,color:#4c1d95
-    classDef neutral fill:#f8fafc,stroke:#94a3b8,stroke-width:1.5px,color:#334155
-    classDef focal fill:#b34712,stroke:#9a3412,stroke-width:1.5px,color:#ffffff
-    class F1 neutral
-    class F2 danger
-    class F3 trans
-    class F4 shared
-    class F5,F6 data
-    class F7 danger
-    class B1 danger
-    class B2,B3 code
-    class B4 shared
-    class B5 trans
-    style SFRAME fill:#ffffff,stroke:#f59e0b,stroke-width:1.5px,color:#78350f
-    style ABI fill:#f8fafc,stroke:#8b5cf6,stroke-width:1.5px,stroke-dasharray: 5 5,color:#4c1d95
-```
+| Offset (`rbp = 0x7fffffffde20`) | Stack Slot | Example Value | How It Gets There |
+| :--- | :--- | :--- | :--- |
+| `[rbp + 16+]` | **Caller's Frame** | Outer locals & 7th+ args | Belongs to caller (higher addresses) |
+| `[rbp + 8]` | **Return Address (8B)** | `0x00000000004011a4` | Pushed by `call` (popped by `ret`; buffer-overflow target) |
+| **`[rbp + 0]` ← `rbp`** | **Saved `rbp` (8B)** | `0x00007fffffffde60` | `push rbp; mov rbp, rsp` (restores 16-byte alignment) |
+| `[rbp - 8]` | **Callee-Saved Reg** | `0x000000000000000a` | `push rbx` (must be restored before `ret`) |
+| `[rbp - 16]` | **Local Var 1 (8B)** | `1337` (`int64_t total`) | Allocated by `sub rsp, 24` |
+| **`[rbp - 24]` ← `rsp`** | **Local Buffer (16B)** | `char buf[16]` | Current stack top (`rsp % 16 == 0` before next `call`) |
+| `[rsp - 128] .. [rsp - 1]` | **Red Zone (128B)** | Scratch space | Safe for **leaf functions only** (clobbered by any `call`) |
 
 ```asm
 subroutine:
